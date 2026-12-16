@@ -58,7 +58,7 @@ jobs:
           df -h
 
       - name: Checkout repository (submodules needed for host_codegen)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: false
           fetch-depth: 1
@@ -91,7 +91,7 @@ jobs:
           echo "host_key=win-host-${HOST_HASH}" >> "$GITHUB_OUTPUT"
 
       - name: Login to GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -112,7 +112,7 @@ jobs:
 
       - name: Cache xwin MSVC CRT and Windows SDK
         id: cache_xwin
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: /tmp/win-cross-cache/xwin
           key: ${{ steps.cache_keys.outputs.xwin_key }}
@@ -126,7 +126,7 @@ jobs:
 
       - name: Cache Linux native host tools (Qt host + host_codegen)
         id: cache_host
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: /tmp/win-cross-cache/host
           key: ${{ steps.cache_keys.outputs.host_key }}
@@ -162,7 +162,7 @@ jobs:
           df -h
 
       - name: Checkout repository with submodules
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: recursive
           fetch-depth: 1
@@ -178,7 +178,7 @@ jobs:
           echo "full=${FULL_VER}" >> "$GITHUB_OUTPUT"
 
       - name: Login to GHCR and pull win-cross image
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -188,13 +188,13 @@ jobs:
         run: docker pull "${{ needs.prepare-win-common.outputs.win_image }}"
 
       - name: Restore xwin cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: /tmp/win-cross-cache/xwin
           key: ${{ needs.prepare-win-common.outputs.xwin_key }}
 
       - name: Restore host tools cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: /tmp/win-cross-cache/host
           key: ${{ needs.prepare-win-common.outputs.host_key }}
@@ -205,9 +205,10 @@ jobs:
           DEPS_HASH="$(sha256sum Telegram/build/docker/win_cross/prepare_win_cross.py Telegram/build/docker/win_cross/toolchain-win-clang-cl.cmake | sha256sum | cut -c1-12)"
           echo "key=win-libs-${{ matrix.arch }}-${DEPS_HASH}" >> "$GITHUB_OUTPUT"
 
-      - name: Cache Windows ${{ matrix.arch }} third-party libraries
+      - name: Restore Windows ${{ matrix.arch }} third-party libraries cache
+        id: cache_libs
         if: inputs.force_rebuild_win_deps != true
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             /tmp/win-cross-cache/libs/${{ matrix.arch }}
@@ -225,6 +226,15 @@ jobs:
             EXTRA_ARGS+=(--force)
           fi
           Telegram/build/docker/win_cross/run.sh python3 Telegram/build/docker/win_cross/prepare_win_cross.py "${EXTRA_ARGS[@]}"
+
+      - name: Save Windows ${{ matrix.arch }} third-party libraries cache
+        if: steps.cache_libs.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            /tmp/win-cross-cache/libs/${{ matrix.arch }}
+            /tmp/win-cross-cache/nuget
+          key: ${{ steps.libs_key.outputs.key }}
 
       - name: Build Windows ${{ matrix.arch }} AyuGram.exe
         env:
@@ -256,7 +266,7 @@ jobs:
           ls -lh "out/${ARCHIVE}"
 
       - name: Upload Windows ${{ matrix.arch }} artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: AyuGram-${{ steps.version.outputs.full }}-win-${{ matrix.arch }}
           path: out/AyuGram-${{ steps.version.outputs.full }}-win-${{ matrix.arch }}.zip
@@ -279,7 +289,7 @@ jobs:
           df -h
 
       - name: Checkout repository with submodules
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: recursive
           fetch-depth: 1
@@ -302,12 +312,13 @@ jobs:
           flatpak install --user -y --noninteractive flathub org.gnome.Platform//50 org.gnome.Sdk//50
 
       - name: Cache Linux ccache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: /tmp/linux-ccache
           key: linux-ccache-${{ github.sha }}
           restore-keys: |
             linux-ccache-
+          save-always: true
 
       - name: Pull upstream centos_env image
         run: docker pull ghcr.io/telegramdesktop/tdesktop/centos_env:latest
@@ -328,7 +339,7 @@ jobs:
           ls -lh "${FP_OUT}"
 
       - name: Upload Linux x64 Flatpak artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: AyuGram-${{ steps.version.outputs.full }}-linux-x86_64-flatpak
           path: out/flatpak/AyuGram-${{ steps.version.outputs.full }}-linux-x86_64.flatpak
@@ -342,13 +353,13 @@ jobs:
 
     steps:
       - name: Checkout repository (for version)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: false
           fetch-depth: 1
 
       - name: Download all build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: release-artifacts
           merge-multiple: true
