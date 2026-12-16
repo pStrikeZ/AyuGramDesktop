@@ -1,7 +1,9 @@
 #include "ayu/ui/settings/settings_scheduled_read.h"
 
+#include "ayu/ayu_settings.h"
 #include "ayu/features/scheduled_read/scheduled_read.h"
 #include "ayu/ui/settings/settings_main.h"
+#include "ayu/utils/telegram_helpers.h"
 #include "boxes/abstract_box.h"
 #include "data/data_chat_filters.h"
 #include "data/data_session.h"
@@ -477,6 +479,33 @@ void BuildContent(SectionBuilder &builder) {
 			if (ran > 0) {
 				Ui::Toast::Show(tr::ayu_ScheduledReadDoneToast(tr::now));
 			}
+		},
+	});
+	builder.addButton({
+		.id = u"ayu/scheduled_read_sread"_q,
+		.title = tr::ayu_SReadMessages(),
+		.st = &st::settingsButtonNoIcon,
+		.onClick = [=] {
+			const auto callback = [=](Fn<void()> &&close) {
+				auto &ghost = AyuSettings::ghost(&controller->session());
+				const auto prev = ghost.sendReadMessages();
+				ghost.setSendReadMessages(true);
+
+				auto chats = controller->session().data().chatsList();
+				MarkAsReadChatList(chats);
+
+				dispatchToMainThread(crl::guard(controller, [=] {
+					AyuSettings::ghost(
+						&controller->session()
+					).setSendReadMessages(prev);
+				}), 200);
+				close();
+			};
+			controller->show(Ui::MakeConfirmBox({
+				.text = tr::ayu_ReadConfirmationBoxQuestion(),
+				.confirmed = callback,
+				.confirmText = tr::ayu_ReadConfirmationBoxActionText(),
+			}));
 		},
 	});
 	builder.addSkip();

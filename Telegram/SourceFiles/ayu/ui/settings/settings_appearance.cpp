@@ -345,31 +345,6 @@ void BuildDrawerElements(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 		.icon = { &st::ayuLReadMenuIcon },
 	});
 	ayu.addSettingToggle({
-		.id = u"ayu/showSReadToggleInDrawer"_q,
-		.title = tr::ayu_SReadMessages(),
-		.getter = &AyuSettings::showSReadToggleInDrawer,
-		.setter = &AyuSettings::setShowSReadToggleInDrawer,
-		.icon = { &st::ayuSReadMenuIcon },
-	});
-	if (controller && controller->session().appConfig().walletAvailable()) {
-		ayu.addSettingToggle({
-			.id = u"ayu/showMoneyInDrawer"_q,
-			.title = tr::lng_wallet_menu(),
-			.getter = &AyuSettings::showMoneyInDrawer,
-			.setter = &AyuSettings::setShowMoneyInDrawer,
-			.icon = { &st::walletMenuIcon },
-		});
-	}
-	if (controller && Api::NewsAvailable(&controller->session())) {
-		ayu.addSettingToggle({
-			.id = u"ayu/showNewsInDrawer"_q,
-			.title = tr::lng_menu_news(),
-			.getter = &AyuSettings::showNewsInDrawer,
-			.setter = &AyuSettings::setShowNewsInDrawer,
-			.icon = { &st::menuIconNews },
-		});
-	}
-	ayu.addSettingToggle({
 		.id = u"ayu/showNightModeToggleInDrawer"_q,
 		.title = tr::lng_menu_night_mode(),
 		.getter = &AyuSettings::showNightModeToggleInDrawer,

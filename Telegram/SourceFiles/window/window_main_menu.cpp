@@ -835,63 +835,6 @@ void MainMenu::setupMenu() {
 				ghost.setSendReadMessages(prev);
 			});
 		}
-
-		if (settings.showSReadToggleInDrawer()) {
-			const auto callback = [=](Fn<void()> &&close) {
-				auto &ghost = AyuSettings::ghost(&controller->session());
-				const auto prev = ghost.sendReadMessages();
-				ghost.setSendReadMessages(true);
-
-				auto chats = controller->session().data().chatsList();
-				MarkAsReadChatList(chats);
-
-				// slight delay for forums to send packets
-				dispatchToMainThread(crl::guard(controller, [=] {
-					AyuSettings::ghost(
-						&controller->session()
-					).setSendReadMessages(prev);
-				}), 200);
-				close();
-			};
-
-			addAction(
-				tr::ayu_SReadMessages(),
-				{ &st::ayuSReadMenuIcon }
-			)->setClickedCallback([=] {
-				controller->show(Ui::MakeConfirmBox({
-					.text = tr::ayu_ReadConfirmationBoxQuestion(),
-					.confirmed = callback,
-					.confirmText = tr::ayu_ReadConfirmationBoxActionText(),
-				}));
-			});
-		}
-
-		const auto session = &controller->session();
-		if (settings.showMoneyInDrawer())
-		addBadgedAction(
-			tr::lng_wallet_menu(),
-			{ &st::walletMenuIcon },
-			session->appConfig().value(
-			) | rpl::map([=] {
-				return session->appConfig().walletAvailable();
-			}) | rpl::distinct_until_changed(),
-			QDate(2026, 10, 9),
-			14
-		)->setClickedCallback([=] {
-			controller->window().hideSettingsAndLayer();
-			Wallet::ShowWallet(session);
-		});
-		if (settings.showNewsInDrawer())
-		addBadgedAction(
-			tr::lng_menu_news(),
-			{ &st::menuIconNews },
-			Api::NewsAvailableValue(session),
-			QDate(2026, 12, 3)
-		)->setClickedCallback([=] {
-			controller->window().hideSettingsAndLayer();
-			controller->openNews();
-			controller->removeLayerBlackout();
-		});
 	} else {
 		addAction(
 			tr::lng_profile_add_contact(),

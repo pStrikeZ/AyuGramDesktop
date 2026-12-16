@@ -94,9 +94,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_settings.h"
 
 // AyuGram includes
+#include "api/api_news_feed.h"
 #include "ayu/ui/settings/settings_main.h"
 #include "ayu/ui/utils/ayu_profile_values.h"
 #include "ayu/utils/telegram_helpers.h"
+#include "styles/style_wallet.h"
+#include "wallet/wallet_panel.h"
 
 
 namespace Settings {
@@ -509,6 +512,36 @@ void BuildSectionButtons(SectionBuilder &builder) {
 		},
 		.keywords = { u"translate"_q, u"localization"_q, u"language"_q },
 	});
+
+	if (!session->supportMode()) {
+		builder.addButton({
+			.id = u"main/wallet"_q,
+			.title = tr::lng_wallet_menu(),
+			.icon = { &st::walletMenuIcon },
+			.onClick = [=] {
+				controller->window().hideSettingsAndLayer();
+				Wallet::ShowWallet(session);
+			},
+			.keywords = { u"money"_q, u"wallet"_q },
+			.shown = session->appConfig().value(
+			) | rpl::map([=] {
+				return session->appConfig().walletAvailable();
+			}) | rpl::distinct_until_changed(),
+		});
+
+		builder.addButton({
+			.id = u"main/news"_q,
+			.title = tr::lng_menu_news(),
+			.icon = { &st::menuIconNews },
+			.onClick = [=] {
+				controller->window().hideSettingsAndLayer();
+				controller->openNews();
+				controller->removeLayerBlackout();
+			},
+			.keywords = { u"news"_q, u"feed"_q },
+			.shown = Api::NewsAvailableValue(session),
+		});
+	}
 }
 
 void BuildInterfaceScale(SectionBuilder &builder) {
