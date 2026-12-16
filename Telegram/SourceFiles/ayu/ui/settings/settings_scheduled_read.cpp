@@ -282,6 +282,17 @@ void ShowRuleEditor(
 			state->dayChecks = {};
 			state->folderChecks.clear();
 
+			const auto checkPadding = style::margins(
+				st::boxRowPadding.left(),
+				st::defaultVerticalListSkip / 2,
+				st::boxRowPadding.right(),
+				st::defaultVerticalListSkip / 2);
+			const auto fieldPadding = style::margins(
+				st::boxRowPadding.left(),
+				st::defaultVerticalListSkip / 2,
+				st::boxRowPadding.right(),
+				st::defaultVerticalListSkip);
+
 			if (state->rule.trigger == ScheduledRead::TriggerType::Interval) {
 				state->intervalField = triggerArea->add(
 					object_ptr<Ui::InputField>(
@@ -289,8 +300,9 @@ void ShowRuleEditor(
 						st::defaultInputField,
 						tr::ayu_ScheduledReadIntervalPlaceholder(),
 						QString::number(state->rule.intervalMinutes)),
-					st::boxRowPadding);
+					fieldPadding);
 			} else if (state->rule.trigger == ScheduledRead::TriggerType::Weekly) {
+				Ui::AddSkip(triggerArea, st::defaultVerticalListSkip / 2);
 				for (int i = 0; i < 7; ++i) {
 					const auto checked = (state->rule.daysMask & (1u << i)) != 0;
 					state->dayChecks[i] = triggerArea->add(
@@ -299,7 +311,7 @@ void ShowRuleEditor(
 							DayShortName(i),
 							checked,
 							st::defaultBoxCheckbox),
-						st::boxRowPadding);
+						checkPadding);
 				}
 				state->timesField = triggerArea->add(
 					object_ptr<Ui::InputField>(
@@ -307,10 +319,11 @@ void ShowRuleEditor(
 						st::defaultInputField,
 						tr::ayu_ScheduledReadTimesPlaceholder(),
 						ScheduledRead::FormatTimesText(state->rule.times)),
-					st::boxRowPadding);
+					fieldPadding);
 			}
 
 			if (state->rule.scope == ScheduledRead::ScopeType::Folders) {
+				Ui::AddSkip(folderArea, st::defaultVerticalListSkip / 2);
 				const auto &filters = session->data().chatsFilters().list();
 				for (const auto &f : filters) {
 					const auto fid = int32(f.id());
@@ -324,7 +337,7 @@ void ShowRuleEditor(
 							f.title().text.text,
 							checked,
 							st::defaultBoxCheckbox),
-						st::boxRowPadding);
+						checkPadding);
 					state->folderChecks.emplace_back(fid, cb);
 				}
 				if (state->folderChecks.empty()) {
@@ -333,8 +346,9 @@ void ShowRuleEditor(
 							folderArea,
 							tr::ayu_ScheduledReadNoFolders(),
 							st::boxDividerLabel),
-						st::boxRowPadding);
+						checkPadding);
 				}
+				Ui::AddSkip(folderArea, st::defaultVerticalListSkip / 2);
 			}
 
 			triggerArea->resizeToWidth(st::boxWideWidth);
