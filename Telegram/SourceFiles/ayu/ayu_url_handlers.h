@@ -41,6 +41,7 @@ bool HandleAyuSettings(
 	const QVariant &context);
 
 [[nodiscard]] bool TryHandleSpotify(const QString &url);
+[[nodiscard]] QString RewriteTwitterToFixupx(const QString &url);
 
 [[nodiscard]] bool IsWebUrl(const QUrl &url);
 [[nodiscard]] bool IsUnsafeExternalUrl(const QString &url);

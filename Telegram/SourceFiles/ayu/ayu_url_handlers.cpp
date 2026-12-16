@@ -205,6 +205,33 @@ bool TryHandleSpotify(const QString &url) {
 	return false;
 }
 
+QString RewriteTwitterToFixupx(const QString &url) {
+	const auto parsed = QUrl::fromUserInput(url);
+	if (!parsed.isValid() || !IsWebUrl(parsed)) {
+		return QString();
+	}
+	const auto host = parsed.host().toLower();
+	if (host == u"fixupx.com"_q
+		|| host == u"www.fixupx.com"_q
+		|| host == u"i.fixupx.com"_q
+		|| host == u"fxtwitter.com"_q
+		|| host == u"www.fxtwitter.com"_q) {
+		return parsed.toString(QUrl::FullyEncoded);
+	}
+	if (host != u"x.com"_q
+		&& host != u"www.x.com"_q
+		&& host != u"mobile.x.com"_q
+		&& host != u"twitter.com"_q
+		&& host != u"www.twitter.com"_q
+		&& host != u"mobile.twitter.com"_q) {
+		return QString();
+	}
+	auto rewritten = parsed;
+	rewritten.setScheme(u"https"_q);
+	rewritten.setHost(u"fixupx.com"_q);
+	return rewritten.toString(QUrl::FullyEncoded);
+}
+
 bool IsWebUrl(const QUrl &url) {
 	const auto scheme = url.scheme().toLower();
 	return (scheme == u"http"_q) || (scheme == u"https"_q);

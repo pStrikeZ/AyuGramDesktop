@@ -530,6 +530,17 @@ bool UiIntegration::handleUrlClick(
 				HistoryView::VisitIvShownCallback(context));
 			return true;
 		}
+	} else if (const auto fixupx = AyuUrlHandlers::RewriteTwitterToFixupx(url);
+		!fixupx.isEmpty() && !context.value<ClickHandlerContext>().ignoreIv) {
+		const auto my = context.value<ClickHandlerContext>();
+		if (const auto controller = my.sessionWindow.get()) {
+			Core::App().iv().openWithIvPreferred(
+				controller,
+				fixupx,
+				context,
+				HistoryView::VisitIvShownCallback(context));
+			return true;
+		}
 	}
 
 	if (AyuUrlHandlers::IsUnsafeExternalUrl(url)) {
