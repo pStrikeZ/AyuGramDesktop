@@ -95,6 +95,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/features/comment_relay/comment_relay.h"
 #include "ayu/features/filters/filters_controller.h"
 #include "ayu/features/message_shot/message_shot.h"
 #include "ayu/utils/telegram_helpers.h"
@@ -589,8 +590,13 @@ HistoryItem::HistoryItem(
 	MessageFlags localFlags)
 : HistoryItem(history, {
 	.id = id,
-	.flags = FlagsFromMTP(id, data.vflags().v, localFlags),
-	.from = data.vfrom_id() ? peerFromMTP(*data.vfrom_id()) : PeerId(0),
+	.flags = CommentRelay::RewriteFlags(
+		history,
+		data.vfrom_id() ? peerFromMTP(*data.vfrom_id()) : PeerId(0),
+		FlagsFromMTP(id, data.vflags().v, localFlags)),
+	.from = CommentRelay::RewriteFrom(
+		history,
+		data.vfrom_id() ? peerFromMTP(*data.vfrom_id()) : PeerId(0)),
 	.date = data.vdate().v,
 	.scheduleRepeatPeriod = data.vschedule_repeat_period().value_or_empty(),
 	.shortcutId = data.vquick_reply_shortcut_id().value_or_empty(),

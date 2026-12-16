@@ -144,6 +144,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/features/comment_relay/comment_relay.h"
 #include "ayu/features/message_shot/message_shot.h"
 #include "base/unixtime.h"
 
@@ -1587,6 +1588,12 @@ void ChatWidget::setupComposeControls() {
 		rpl::duplicate(replyThreadChanges),
 		rpl::duplicate(topicClosedChanges)
 	) | rpl::map([=](auto, auto, auto, auto) {
+		if (mode() == Mode::Replies
+			&& CommentRelay::ShouldBypassJoinToSend(
+				_peer->asChannel(),
+				resolvedTopicRootId())) {
+			return true;
+		}
 		const auto topic = resolvedTopic();
 		return topic
 			? Data::CanSend(topic, ChatRestriction::SendOther)
@@ -1621,6 +1628,12 @@ void ChatWidget::setupComposeControls() {
 			return Controls::WriteRestriction{
 				.type = Controls::WriteRestrictionType::Frozen,
 			};
+		}
+		if (mode() == Mode::Replies
+			&& CommentRelay::ShouldBypassJoinToSend(
+				_peer->asChannel(),
+				resolvedTopicRootId())) {
+			return Controls::WriteRestriction();
 		}
 		if (monoforumReplyRequired()) {
 			return Controls::WriteRestriction{

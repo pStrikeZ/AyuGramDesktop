@@ -40,6 +40,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/features/comment_relay/comment_relay.h"
 #include "ayu/utils/telegram_helpers.h"
 
 
@@ -638,6 +639,11 @@ bool BottomControls::isJoinGroup() const {
 	const auto canSend = !channel->isForum()
 		? Data::CanSendAnything(channel)
 		: (_topic && Data::CanSendAnything(_topic));
+	if (!channel->amIn()
+		&& !canSend
+		&& CommentRelay::ShouldBypassJoinToSend(channel)) {
+		return false;
+	}
 	return !channel->amIn() && !canSend;
 }
 
