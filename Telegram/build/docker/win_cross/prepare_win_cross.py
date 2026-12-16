@@ -1067,7 +1067,10 @@ def prune_libs(ctx: CrossCtx):
         if path.exists():
             print(f'[win_cross:{ctx.arch}] Prune {path}', flush=True)
             shutil.rmtree(path, ignore_errors=True)
+    qt_install = ctx.libs_dir / f'Qt-{QT_VERSION}'
     for obj in ctx.libs_dir.rglob('*.obj'):
+        if qt_install in obj.parents or ctx.local_dir in obj.parents:
+            continue
         obj.unlink(missing_ok=True)
     for git_dir in list(ctx.libs_dir.rglob('.git')):
         if git_dir.is_dir():
