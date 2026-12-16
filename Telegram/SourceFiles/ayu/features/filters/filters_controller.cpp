@@ -11,6 +11,8 @@
 #include "ayu/features/filters/filters_utils.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "ayu/ayu_settings.h"
+#include "data/data_channel.h"
+#include "data/data_chat.h"
 #include "data/data_peer.h"
 #include "data/data_peer_id.h"
 #include "data/data_session.h"
@@ -44,7 +46,8 @@ bool filterBlocked(const not_null<HistoryItem*> item) {
 std::optional<bool> isFiltered(
 		const QString &str,
 		long long dialogId,
-		const std::shared_ptr<const FiltersCacheController::Cache> &cache) {
+		const std::shared_ptr<const FiltersCacheController::Cache> &cache,
+		bool skipShared) {
 	if (str.isEmpty()) {
 		return std::nullopt;
 	}
@@ -72,6 +75,10 @@ std::optional<bool> isFiltered(
 				return true;
 			}
 		}
+	}
+
+	if (skipShared) {
+		return false;
 	}
 
 	const auto exclusions = cache->exclusionsByDialogId.find(dialogId);
@@ -175,10 +182,22 @@ bool filtered(const not_null<HistoryItem*> item) {
 	}
 	const auto group = item->history()->owner().groups().find(item);
 	const auto cache = FiltersCacheController::snapshot();
+	const auto peer = item->history()->peer;
+	const auto canDeleteInPeer = [&] {
+		if (const auto channel = peer->asChannel()) {
+			return channel->canDeleteMessages();
+		} else if (const auto chat = peer->asChat()) {
+			return chat->canDeleteMessages();
+		}
+		return false;
+	}();
+	const auto skipShared = settings.filtersSkipSharedWhenCanDelete()
+		&& canDeleteInPeer;
 	const auto res = isFiltered(
 		FilterUtils::ExtractAllText(item, group),
-		getDialogIdFromPeer(item->history()->peer),
-		cache);
+		getDialogIdFromPeer(peer),
+		cache,
+		skipShared);
 
 	// sometimes item has empty text.
 	// so we cache result only if

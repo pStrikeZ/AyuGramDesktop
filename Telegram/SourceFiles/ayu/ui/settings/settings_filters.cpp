@@ -102,6 +102,23 @@ void BuildFiltersSettings(SectionBuilder &builder) {
 		}, blockedButton->lifetime());
 	}
 
+	const auto skipCanDeleteButton = builder.addButton({
+		.id = u"ayu/filtersSkipSharedWhenCanDelete"_q,
+		.title = tr::ayu_FiltersSkipSharedWhenCanDelete(),
+		.st = &st::settingsButtonNoIcon,
+		.toggled = rpl::single(settings->filtersSkipSharedWhenCanDelete()),
+	});
+	if (skipCanDeleteButton) {
+		skipCanDeleteButton->toggledValue(
+		) | rpl::filter([=](bool enabled) {
+			return (enabled != settings->filtersSkipSharedWhenCanDelete());
+		}) | on_next([=](bool enabled) {
+			AyuSettings::getInstance().setFiltersSkipSharedWhenCanDelete(enabled);
+			FiltersCacheController::rebuildCache();
+			FiltersCacheController::fireUpdate();
+		}, skipCanDeleteButton->lifetime());
+	}
+
 	builder.addSkip();
 }
 

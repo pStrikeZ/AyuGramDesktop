@@ -609,6 +609,12 @@ void AyuSettings::setFiltersEnabledInChats(bool val) {
 	save();
 }
 
+void AyuSettings::setFiltersSkipSharedWhenCanDelete(bool val) {
+	if (_filtersSkipSharedWhenCanDelete.current() == val) return;
+	_filtersSkipSharedWhenCanDelete = val;
+	save();
+}
+
 void AyuSettings::setHideFromBlocked(bool val) {
 	if (_hideFromBlocked.current() == val) return;
 	_hideFromBlocked = val;
@@ -1161,6 +1167,7 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"shadowBanIds", s._shadowBanIds},
 		{"filtersEnabled", s._filtersEnabled.current()},
 		{"filtersEnabledInChats", s._filtersEnabledInChats.current()},
+		{"filtersSkipSharedWhenCanDelete", s._filtersSkipSharedWhenCanDelete.current()},
 		{"hideFromBlocked", s._hideFromBlocked.current()},
 		{"semiTransparentDeletedMessages", s._semiTransparentDeletedMessages.current()},
 		{"disableAds", s._disableAds.current()},
@@ -1277,6 +1284,7 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._shadowBanIds = ValueOr(j, "shadowBanIds", defaults._shadowBanIds);
 	s._filtersEnabled = ValueOr(j, "filtersEnabled", defaults._filtersEnabled.current());
 	s._filtersEnabledInChats = ValueOr(j, "filtersEnabledInChats", defaults._filtersEnabledInChats.current());
+	s._filtersSkipSharedWhenCanDelete = ValueOr(j, "filtersSkipSharedWhenCanDelete", defaults._filtersSkipSharedWhenCanDelete.current());
 	s._hideFromBlocked = ValueOr(j, "hideFromBlocked", defaults._hideFromBlocked.current());
 	s._semiTransparentDeletedMessages = ValueOr(j, "semiTransparentDeletedMessages", defaults._semiTransparentDeletedMessages.current());
 	s._disableAds = ValueOr(j, "disableAds", defaults._disableAds.current());
