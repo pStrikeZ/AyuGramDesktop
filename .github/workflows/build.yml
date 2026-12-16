@@ -49,7 +49,12 @@ jobs:
     steps:
       - name: Free runner disk space
         run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo rm -rf /usr/share/dotnet &
+          sudo rm -rf /opt/ghc &
+          sudo rm -rf /usr/local/lib/android &
+          sudo rm -rf /opt/hostedtoolcache/CodeQL &
+          sudo rm -rf /usr/local/share/boost &
+          wait
           df -h
 
       - name: Checkout repository (submodules needed for host_codegen)
@@ -60,7 +65,7 @@ jobs:
 
       - name: Initialize minimal submodules for host_codegen
         run: |
-          git submodule update --init --depth=1 Telegram/codegen Telegram/ThirdParty/zxcvbn
+          git submodule update --init --depth=1 Telegram/codegen Telegram/lib_base Telegram/ThirdParty/GSL Telegram/ThirdParty/zxcvbn
 
       - name: Compute image tag and cache keys
         id: image_meta
@@ -148,7 +153,12 @@ jobs:
     steps:
       - name: Free runner disk space
         run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo rm -rf /usr/share/dotnet &
+          sudo rm -rf /opt/ghc &
+          sudo rm -rf /usr/local/lib/android &
+          sudo rm -rf /opt/hostedtoolcache/CodeQL &
+          sudo rm -rf /usr/local/share/boost &
+          wait
           df -h
 
       - name: Checkout repository with submodules
@@ -249,7 +259,12 @@ jobs:
     steps:
       - name: Free runner disk space
         run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo rm -rf /usr/share/dotnet &
+          sudo rm -rf /opt/ghc &
+          sudo rm -rf /usr/local/lib/android &
+          sudo rm -rf /opt/hostedtoolcache/CodeQL &
+          sudo rm -rf /usr/local/share/boost &
+          wait
           df -h
 
       - name: Checkout repository with submodules
