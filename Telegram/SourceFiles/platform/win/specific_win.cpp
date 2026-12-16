@@ -355,7 +355,9 @@ namespace {
 void StartOpenSSL() {
 	// Don't use dynamic OpenSSL config, it can load unwanted DLLs.
 	OPENSSL_load_builtin_modules();
+#ifndef OPENSSL_NO_ENGINE
 	ENGINE_load_builtin_engines();
+#endif // !OPENSSL_NO_ENGINE
 	ERR_clear_error();
 	OPENSSL_no_config();
 }

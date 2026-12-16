@@ -311,6 +311,11 @@ def resolve(library, name, result, *arguments):
 
 
 def authenticode(helper):
+    if sys.platform != 'win32':
+        image = helper.read_bytes()
+        arch, layout = pe_architecture(image)
+        return [(arch, image_digest(image, layout)) + layout]
+
     import ctypes
     import ctypes.wintypes as wintypes
     import msvcrt

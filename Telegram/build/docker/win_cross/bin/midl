@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Minimal Linux replacement for `midl /out <dir> /h <header> /env <arch> /notlb <file.idl>`
+# backed by mingw-w64's `widl`.
+
+out_dir="."
+header_name=""
+arch_flag="-m64"
+idl_file=""
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        /out|-out)
+            out_dir="$2"
+            shift 2
+            ;;
+        /h|-h)
+            header_name="$2"
+            shift 2
+            ;;
+        /env|-env)
+            case "$2" in
+                win32) arch_flag="-m32" ;;
+                x64|arm64) arch_flag="-m64" ;;
+                *) arch_flag="-m64" ;;
+            esac
+            shift 2
+            ;;
+        /notlb|-notlb)
+            shift
+            ;;
+        *.idl|*.IDL)
+            idl_file="$1"
+            shift
+            ;;
+        /*)
+            shift
+            ;;
+        *)
+            idl_file="$1"
+            shift
+            ;;
+    esac
+done
+
+if [ -z "$idl_file" ]; then
+    echo "midl wrapper: missing input IDL file" >&2
+    exit 1
+fi
+
+mkdir -p "$out_dir"
+stem="$(basename "$idl_file" .idl)"
+if [ -z "$header_name" ]; then
+    header_name="${stem}.h"
+fi
+
+x86_64-w64-mingw32-widl \
+    "$arch_flag" \
+    -I /opt/win_cross/idl_inc \
+    -h -H "${out_dir}/${header_name}" \
+    -u -U "${out_dir}/${stem}_i.c" \
+    "$idl_file"

@@ -1,0 +1,19 @@
+cpp_quote("#include <rpc.h>")
+cpp_quote("#include <rpcndr.h>")
+cpp_quote("#include <oaidl.h>")
+
+typedef long HRESULT;
+typedef int BOOL;
+typedef unsigned int UINT32;
+typedef unsigned long ULONG;
+typedef wchar_t WCHAR;
+typedef [string] WCHAR *LPWSTR;
+typedef [string] const WCHAR *LPCWSTR;
+
+[object, uuid(00000000-0000-0000-C000-000000000046)]
+interface IUnknown {
+    typedef [unique] IUnknown *LPUNKNOWN;
+    HRESULT QueryInterface([in] const void *riid, [out] void **ppvObject);
+    unsigned long AddRef();
+    unsigned long Release();
+}

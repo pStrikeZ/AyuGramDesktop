@@ -1,0 +1,16 @@
+diff --git a/ui/platform/win/ui_window_title_win.cpp b/ui/platform/win/ui_window_title_win.cpp
+index 0311cc3..f227096 100644
+--- a/ui/platform/win/ui_window_title_win.cpp
++++ b/ui/platform/win/ui_window_title_win.cpp
+@@ -231,7 +231,10 @@ int TitleWidget::additionalPadding() const {
+ }
+ 
+ rpl::producer<int> TitleWidget::additionalPaddingValue() const {
+-	return _paddingHelper ? _paddingHelper->padding.value() : rpl::single(0);
++	if (_paddingHelper) {
++		return _paddingHelper->padding.value();
++	}
++	return rpl::single(0);
+ }
+ 
+ void TitleWidget::setAdditionalPadding(int padding) {

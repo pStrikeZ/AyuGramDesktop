@@ -45,21 +45,39 @@ set(zxcvbn_words
 )
 list(TRANSFORM zxcvbn_words PREPEND ${zxcvbn_loc}/)
 
-add_executable(zxcvbn_dictgen ${zxcvbn_loc}/dict-generate.cpp)
-init_target(zxcvbn_dictgen "(codegen)")
-target_compile_features(zxcvbn_dictgen PRIVATE cxx_std_11)
-if (MSVC)
-    target_link_libraries(zxcvbn_dictgen PRIVATE lib_zxcvbn_warnings_off)
+if (desktop_app_winarm_x64_cross_host OR desktop_app_linux_win_cross_host)
+    foreach (_zxcvbn_tool zxcvbn_dictgen zxcvbn_translit)
+        if (desktop_app_linux_win_cross_host)
+            set(_zxcvbn_path "${DESKTOP_APP_HOST_CODEGEN_DIR}/${_zxcvbn_tool}")
+        else()
+            set(_zxcvbn_path "${DESKTOP_APP_HOST_CODEGEN_DIR}/Debug/${_zxcvbn_tool}.exe")
+        endif()
+        if (NOT EXISTS "${_zxcvbn_path}")
+            message(FATAL_ERROR "Host tool '${_zxcvbn_path}' is missing.")
+        endif()
+        if (NOT TARGET ${_zxcvbn_tool})
+            add_executable(${_zxcvbn_tool} IMPORTED GLOBAL)
+            set_target_properties(${_zxcvbn_tool} PROPERTIES
+                IMPORTED_LOCATION "${_zxcvbn_path}")
+        endif()
+    endforeach()
 else()
-    target_compile_options(zxcvbn_dictgen PRIVATE -w)
-endif()
+    add_executable(zxcvbn_dictgen ${zxcvbn_loc}/dict-generate.cpp)
+    init_target(zxcvbn_dictgen "(codegen)")
+    target_compile_features(zxcvbn_dictgen PRIVATE cxx_std_11)
+    if (MSVC)
+        target_link_libraries(zxcvbn_dictgen PRIVATE lib_zxcvbn_warnings_off)
+    else()
+        target_compile_options(zxcvbn_dictgen PRIVATE -w)
+    endif()
 
-add_executable(zxcvbn_translit
-    ${src_loc}/_other/zxcvbn_translit.cpp
-    ${src_loc}/ui/passcode_strength_translit.cpp
-)
-init_target(zxcvbn_translit "(codegen)")
-target_include_directories(zxcvbn_translit PRIVATE ${src_loc})
+    add_executable(zxcvbn_translit
+        ${src_loc}/_other/zxcvbn_translit.cpp
+        ${src_loc}/ui/passcode_strength_translit.cpp
+    )
+    init_target(zxcvbn_translit "(codegen)")
+    target_include_directories(zxcvbn_translit PRIVATE ${src_loc})
+endif()
 
 # The generator drops every word with a byte above 0x7F, so the Cyrillic lists
 # are transliterated first, by the table the estimator itself applies.

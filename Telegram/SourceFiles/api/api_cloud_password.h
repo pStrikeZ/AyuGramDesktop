@@ -31,7 +31,7 @@ public:
 	explicit CloudPassword(not_null<ApiWrap*> api);
 
 	void reload(
-		Fn<void(std::optional<Core::CloudPasswordState>)> callback = nullptr);
+		Fn<void(std::optional<Core::CloudPasswordState>)> callback = {});
 	void clearUnconfirmedPassword();
 	rpl::producer<Core::CloudPasswordState> state() const;
 	std::optional<Core::CloudPasswordState> stateCurrent() const;

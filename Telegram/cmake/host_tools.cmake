@@ -17,16 +17,27 @@ if (NOT DESKTOP_APP_LIBS_LOC STREQUAL "")
     get_filename_component(libs_loc "${DESKTOP_APP_LIBS_LOC}" REALPATH)
 endif()
 
-# Visual Studio's ARM64 generator runs on the x64 build host, but CMake custom
-# commands would otherwise try to execute ARM64 code generators. Keep these
-# tools in a separate native x64 build tree.
+# Visual Studio's ARM64 generator runs on the x64 build host, and Linux-to-Windows
+# cross builds run on a Linux host; in both cases CMake custom commands must use
+# native host code generators and host Qt tools.
 set(desktop_app_winarm_x64_cross_host 0)
 if (WIN32
     AND build_winarm
     AND DESKTOP_APP_BUILD_MODE STREQUAL "cross"
     AND CMAKE_CROSSCOMPILING
+    AND CMAKE_HOST_WIN32
     AND CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64|x64)$")
     set(desktop_app_winarm_x64_cross_host 1)
+endif()
+
+set(desktop_app_linux_win_cross_host 0)
+if (WIN32 AND CMAKE_HOST_UNIX AND CMAKE_CROSSCOMPILING)
+    set(desktop_app_linux_win_cross_host 1)
+    # validate_special_target.cmake runs before project() loads the toolchain,
+    # so it saw a Linux host and set LINUX=1 / DESKTOP_APP_USE_PANGO=ON.
+    set(LINUX 0)
+    set(DESKTOP_APP_USE_PACKAGED OFF)
+    set(DESKTOP_APP_USE_PANGO OFF CACHE BOOL "" FORCE)
 endif()
 
 set(DESKTOP_APP_HOST_CODEGEN_DIR "" CACHE PATH
@@ -34,7 +45,7 @@ set(DESKTOP_APP_HOST_CODEGEN_DIR "" CACHE PATH
 set(DESKTOP_APP_HOST_QT_PATH "" CACHE PATH
     "Installed native host Qt directory used while cross-compiling.")
 
-if (desktop_app_winarm_x64_cross_host AND NOT DESKTOP_APP_USE_PACKAGED)
+if ((desktop_app_winarm_x64_cross_host OR desktop_app_linux_win_cross_host) AND NOT DESKTOP_APP_USE_PACKAGED)
     if (DESKTOP_APP_HOST_CODEGEN_DIR STREQUAL "")
         set(DESKTOP_APP_HOST_CODEGEN_DIR "${libs_loc}/host_codegen" CACHE PATH
             "Directory containing native host code generator executables." FORCE)
@@ -56,8 +67,7 @@ if (desktop_app_winarm_x64_cross_host AND NOT DESKTOP_APP_USE_PACKAGED)
     if (NOT IS_DIRECTORY "${DESKTOP_APP_HOST_QT_PATH}")
         message(FATAL_ERROR
             "The native host Qt '${DESKTOP_APP_HOST_QT_PATH}' is missing. "
-            "Run Telegram/build/prepare/win.bat from an amd64_arm64 "
-            "Visual Studio environment first.")
+            "Prepare host Qt tools before configuring.")
     endif()
 
     set(QT_HOST_PATH "${DESKTOP_APP_HOST_QT_PATH}" CACHE PATH
@@ -68,14 +78,14 @@ endif()
 # RelWithDebInfo rather than Release. This variable initializes imported Qt
 # targets while find_package() creates them; desktop_app_finalize_host_qt_tools()
 # clears it immediately afterwards so external libraries keep Release.
-if (WIN32 AND build_winarm)
-    set(CMAKE_MAP_IMPORTED_CONFIG_RELEASE RelWithDebInfo)
+if (WIN32 AND (build_winarm OR desktop_app_linux_win_cross_host))
+    set(CMAKE_MAP_IMPORTED_CONFIG_RELEASE RelWithDebInfo Release)
 endif()
 
 function(desktop_app_finalize_host_qt_tools)
     if (desktop_app_winarm_x64_cross_host)
-        # The cross build supplies these executable tools from the x64 host Qt,
-        # which is deliberately built only as Debug.
+        # The Windows x64-to-ARM64 cross build supplies these executable tools
+        # from the x64 host Qt, which is deliberately built only as Debug.
         foreach (qt_host_tool
             Qt6::syncqt
             Qt6::moc
@@ -99,20 +109,23 @@ function(desktop_app_finalize_host_qt_tools)
         endforeach()
     endif()
 
-    if (WIN32 AND build_winarm)
+    if (WIN32 AND (build_winarm OR desktop_app_linux_win_cross_host))
         unset(CMAKE_MAP_IMPORTED_CONFIG_RELEASE PARENT_SCOPE)
     endif()
 endfunction()
 
-if (desktop_app_winarm_x64_cross_host)
+if (desktop_app_winarm_x64_cross_host OR desktop_app_linux_win_cross_host)
     function(desktop_app_import_host_codegen)
         foreach (tool codegen_emoji codegen_lang codegen_style)
-            set(tool_path "${DESKTOP_APP_HOST_CODEGEN_DIR}/Debug/${tool}.exe")
+            if (desktop_app_linux_win_cross_host)
+                set(tool_path "${DESKTOP_APP_HOST_CODEGEN_DIR}/${tool}")
+            else()
+                set(tool_path "${DESKTOP_APP_HOST_CODEGEN_DIR}/Debug/${tool}.exe")
+            endif()
             if (NOT EXISTS "${tool_path}")
                 message(FATAL_ERROR
-                    "The x64 host code generator '${tool_path}' is missing. "
-                    "Run Telegram/build/prepare/win.bat from an amd64_arm64 "
-                    "Visual Studio environment first.")
+                    "The native host code generator '${tool_path}' is missing. "
+                    "Prepare host_codegen before configuring.")
             endif()
             if (NOT TARGET ${tool})
                 add_executable(${tool} IMPORTED GLOBAL)

@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Minimal Linux replacement for `nuget install <Pkg> -Version <Ver> -ExcludeVersion -OutputDirectory <Dir>`
+# used by cmake/nuget.cmake (primarily Microsoft.Web.WebView2).
+
+if [ "${1:-}" != "install" ]; then
+    echo "Unsupported nuget subcommand: ${1:-}" >&2
+    exit 1
+fi
+shift
+
+pkg="${1:?missing package name}"
+shift
+
+version=""
+outdir="."
+exclude_version=0
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -Version)
+            version="$2"
+            shift 2
+            ;;
+        -OutputDirectory)
+            outdir="$2"
+            shift 2
+            ;;
+        -ExcludeVersion)
+            exclude_version=1
+            shift
+            ;;
+        *)
+            shift
+            ;;
+    esac
+done
+
+if [ -z "$version" ]; then
+    echo "nuget wrapper requires -Version" >&2
+    exit 1
+fi
+
+pkg_lower="$(printf '%s' "$pkg" | tr '[:upper:]' '[:lower:]')"
+if [ "$exclude_version" -eq 1 ]; then
+    dest="${outdir}/${pkg}"
+else
+    dest="${outdir}/${pkg}.${version}"
+fi
+
+if [ -f "${dest}/.installed_${version}" ]; then
+    exit 0
+fi
+
+mkdir -p "$dest"
+cache_dir="${NUGET_CACHE_DIR:-/cache/nuget}"
+mkdir -p "$cache_dir"
+nupkg="${cache_dir}/${pkg_lower}.${version}.nupkg"
+
+if [ ! -f "$nupkg" ]; then
+    url="https://api.nuget.org/v3-flatcontainer/${pkg_lower}/${version}/${pkg_lower}.${version}.nupkg"
+    echo "[nuget-wrapper] Downloading ${url}"
+    curl -fsSL "$url" -o "${nupkg}.tmp"
+    mv "${nupkg}.tmp" "$nupkg"
+fi
+
+unzip -qo "$nupkg" -d "$dest"
+if [ -d "${dest}/build/native/include" ]; then
+    for f in "${dest}/build/native/include"/*.h; do
+        [ -f "$f" ] || continue
+        base="$(basename "$f")"
+        lower="$(printf '%s' "$base" | tr '[:upper:]' '[:lower:]')"
+        if [ "$base" != "$lower" ] && [ ! -e "${dest}/build/native/include/${lower}" ]; then
+            ln -s "$base" "${dest}/build/native/include/${lower}"
+        fi
+    done
+fi
+touch "${dest}/.installed_${version}"

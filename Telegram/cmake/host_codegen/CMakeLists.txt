@@ -19,17 +19,19 @@ endif()
 if (NOT IS_DIRECTORY "${DESKTOP_APP_HOST_QT_PATH}")
     message(FATAL_ERROR "DESKTOP_APP_HOST_QT_PATH must point to an installed native Qt.")
 endif()
-if (NOT WIN32 OR NOT MSVC)
-    message(FATAL_ERROR "Host code generators must be built with MSVC on Windows.")
-endif()
-if (NOT CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64|x64)$")
-    message(FATAL_ERROR "Host code generators must be native x64 executables.")
+if (WIN32)
+    if (NOT MSVC)
+        message(FATAL_ERROR "Host code generators on Windows must be built with MSVC.")
+    endif()
+    if (NOT CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64|x64)$")
+        message(FATAL_ERROR "Host code generators on Windows must be native x64 executables.")
+    endif()
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>" CACHE STRING "")
 endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
-set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>" CACHE STRING "")
 
 list(PREPEND CMAKE_PREFIX_PATH "${DESKTOP_APP_HOST_QT_PATH}")
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Svg)
@@ -44,13 +46,18 @@ function(desktop_app_host_target_setup target)
     target_include_directories(${target} PRIVATE
         "${codegen_root}"
         "${lib_base_root}")
-    target_compile_options(${target} PRIVATE
-        /utf-8
-        /permissive-
-        /EHsc
-        /Zc:__cplusplus)
-    set_target_properties(${target} PROPERTIES
-        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<CONFIG>")
+    if (MSVC)
+        target_compile_options(${target} PRIVATE
+            /utf-8
+            /permissive-
+            /EHsc
+            /Zc:__cplusplus)
+        set_target_properties(${target} PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<CONFIG>")
+    else()
+        set_target_properties(${target} PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+    endif()
 endfunction()
 
 add_library(codegen_common OBJECT

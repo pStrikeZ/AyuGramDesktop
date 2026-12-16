@@ -1,0 +1,13 @@
+diff --git a/webview/platform/win/webview_windows_edge_chromium.cpp b/webview/platform/win/webview_windows_edge_chromium.cpp
+index 17bc509..791d770 100644
+--- a/webview/platform/win/webview_windows_edge_chromium.cpp
++++ b/webview/platform/win/webview_windows_edge_chromium.cpp
+@@ -912,7 +912,7 @@ HRESULT STDMETHODCALLTYPE Handler::Invoke(
+ 		return S_OK;
+ 	}
+ 
+-	constexpr auto fail = [](
++	static constexpr auto fail = [](
+ 			ICoreWebView2Environment *environment,
+ 			ICoreWebView2WebResourceRequestedEventArgs *args) {
+ 		auto response = winrt::com_ptr<ICoreWebView2WebResourceResponse>();
