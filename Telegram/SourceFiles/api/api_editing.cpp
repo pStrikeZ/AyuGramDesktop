@@ -34,6 +34,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/boxes/confirm_box.h"
 
 // AyuGram includes
+#include "ayu/features/comment_relay/comment_relay.h"
 #include "ayu/utils/telegram_helpers.h"
 
 
@@ -534,6 +535,15 @@ mtpRequestId EditCaption(
 		SendOptions options,
 		Fn<void()> done,
 		Fn<void(const QString &)> fail) {
+	if (CommentRelay::TryRelayEditMessage(
+			item,
+			caption,
+			Data::WebPageDraft(),
+			options,
+			[=](mtpRequestId) { if (done) { done(); } },
+			[=](const QString &err, mtpRequestId) { if (fail) { fail(err); } })) {
+		return 0;
+	}
 	return EditMessage(
 		item,
 		caption,
@@ -552,6 +562,15 @@ mtpRequestId EditTextMessage(
 		Fn<void(const QString &error, mtpRequestId requestId)> fail,
 		bool spoilered,
 		VideoCoverEdit videoCover) {
+	if (CommentRelay::TryRelayEditMessage(
+			item,
+			caption,
+			webpage,
+			options,
+			done,
+			fail)) {
+		return 0;
+	}
 	if (item->isWelcomeTemplate()) {
 		const auto history = item->history();
 		auto &welcome = history->session().welcomeMessages();

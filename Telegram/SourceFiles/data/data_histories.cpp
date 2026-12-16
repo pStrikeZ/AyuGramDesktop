@@ -40,6 +40,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/ayu_settings.h"
 #include "ayu/ayu_worker.h"
 #include "ayu/data/messages_storage.h"
+#include "ayu/features/comment_relay/comment_relay.h"
 #include "ayu/utils/telegram_helpers.h"
 
 
@@ -861,6 +862,15 @@ void Histories::deleteMessages(
 		not_null<History*> history,
 		const QVector<MTPint> &ids,
 		bool revoke) {
+	QVector<MTPint> remaining;
+	const auto hasRelayed = CommentRelay::TryRelayDeleteMessages(
+		history,
+		ids,
+		remaining);
+	if (hasRelayed && remaining.isEmpty()) {
+		return;
+	}
+	const auto &targetIds = hasRelayed ? remaining : ids;
 	sendRequest(history, RequestType::Delete, [=](Fn<void()> finish) {
 		const auto done = [=](const MTPmessages_AffectedMessages &result) {
 			session().api().applyAffectedMessages(history->peer, result);
@@ -870,13 +880,13 @@ void Histories::deleteMessages(
 		if (const auto channel = history->peer->asChannel()) {
 			return session().api().request(MTPchannels_DeleteMessages(
 				channel->inputChannel(),
-				MTP_vector<MTPint>(ids)
+				MTP_vector<MTPint>(targetIds)
 			)).done(done).fail(finish).send();
 		} else {
 			using Flag = MTPmessages_DeleteMessages::Flag;
 			return session().api().request(MTPmessages_DeleteMessages(
 				MTP_flags(revoke ? Flag::f_revoke : Flag(0)),
-				MTP_vector<MTPint>(ids)
+				MTP_vector<MTPint>(targetIds)
 			)).done(done).fail(finish).send();
 		}
 	});

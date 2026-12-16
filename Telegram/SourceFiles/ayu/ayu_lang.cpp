@@ -71,6 +71,8 @@ void AyuLanguage::reloadLanguage() {
 	}
 	_needFallback = false;
 	loadCachedLanguage();
+	applyBuiltinTranslations();
+	Lang::GetInstance().notifyUpdated();
 	fetchLanguage(Lang::GetInstance().id(), Lang::GetInstance().baseId());
 }
 
@@ -115,6 +117,48 @@ void AyuLanguage::loadCachedLanguage() {
 			applyLanguageJson(doc);
 		}
 	}
+	applyBuiltinTranslations();
+}
+
+void AyuLanguage::applyBuiltinTranslations() {
+	const auto langId = MapLangId(Lang::GetInstance().id());
+	const auto baseId = MapLangId(Lang::GetInstance().baseId());
+	const auto isZhHans = langId.startsWith(u"zh-hans"_q)
+		|| langId == u"zh-cn"_q
+		|| (langId.isEmpty() && baseId.startsWith(u"zh-hans"_q));
+	const auto isZhHant = !isZhHans && (langId.startsWith(u"zh-hant"_q)
+		|| langId == u"zh-tw"_q
+		|| langId == u"zh-hk"_q
+		|| (langId.isEmpty() && baseId.startsWith(u"zh-hant"_q)));
+	if (!isZhHans && !isZhHant) {
+		return;
+	}
+	const auto apply = [&](const char *key, const char *zhHans, const char *zhHant) {
+		const auto k = QByteArray(key);
+		Lang::GetInstance().resetValue(k);
+		Lang::GetInstance().applyValue(k, QByteArray(isZhHans ? zhHans : zhHant));
+	};
+	apply("ayu_FiltersSkipSharedWhenCanDelete",
+		"有删消息权限时不应用全局正则过滤",
+		"有刪訊息權限時不套用全域正則過濾");
+	apply("ayu_CategoryCommentRelay", "评论代发", "評論代發");
+	apply("ayu_CommentRelayAccounts", "账号配置", "帳號設定");
+	apply("ayu_CommentRelayMainAccount", "大号（浏览与发起）", "主帳號（瀏覽與發起）");
+	apply("ayu_CommentRelayAltAccount", "小号（实际代发）", "副帳號（實際代發）");
+	apply("ayu_CommentRelayNotSelected", "未选择", "未選擇");
+	apply("ayu_CommentRelayNotSelectedDisabled", "未选择（禁用）", "未選擇（停用）");
+	apply("ayu_CommentRelayNotLoggedIn", "ID:{item}（未登录）", "ID:{item}（未登入）");
+	apply("ayu_CommentRelaySameAccountError", "大号与小号不能相同。", "主帳號與副帳號不能相同。");
+	apply("ayu_CommentRelaySwitches", "中转开关", "中轉開關");
+	apply("ayu_CommentRelayEnable", "启用评论区代发", "啟用評論區代發");
+	apply("ayu_CommentRelayAutoComments", "自动覆盖任意公开频道评论区（免入群）", "自動覆蓋任意公開頻道評論區（免入群）");
+	apply("ayu_CommentRelaySkipAdmin", "群主 / 管理员群自动避让", "群主 / 管理員群自動避讓");
+	apply("ayu_CommentRelayMarkSection", "代发标识", "代發標記");
+	apply("ayu_CommentRelayMarkButton", "代发消息标识文本", "代發訊息標記文字");
+	apply("ayu_CommentRelayMarkPrompt", "代发消息标识文本（留空则隐藏）", "代發訊息標記文字（留空則隱藏）");
+	apply("ayu_CommentRelayMarkHidden", "已隐藏", "已隱藏");
+	apply("ayu_CommentRelayStatusLogs", "状态与日志", "狀態與日誌");
+	apply("ayu_CommentRelayViewLogs", "查看最近简化日志", "檢視最近簡化日誌");
 }
 
 void AyuLanguage::saveCachedLanguage(
@@ -194,6 +238,7 @@ void AyuLanguage::fetchFinished(not_null<QNetworkReply*> reply) {
 	if (error.error == QJsonParseError::NoError) {
 		saveCachedLanguage(result, _currentLangId);
 		applyLanguageJson(doc);
+		applyBuiltinTranslations();
 		Lang::GetInstance().notifyUpdated();
 	} else {
 		LOG(("Incorrect language JSON File."));

@@ -3559,6 +3559,9 @@ bool HistoryItem::canBeEdited() const {
 		if (isPost() && channel->canEditMessages()) {
 			return true;
 		} else if (out()) {
+			if (CommentRelay::IsRelayed(this)) {
+				return true;
+			}
 			if (isPost()) {
 				return channel->canPostMessages();
 			} else if (const auto topic = this->topic()) {

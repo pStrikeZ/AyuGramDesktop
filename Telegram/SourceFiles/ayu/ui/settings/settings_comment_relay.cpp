@@ -6,6 +6,7 @@
 #include "boxes/abstract_box.h"
 #include "core/application.h"
 #include "data/data_user.h"
+#include "lang/lang_keys.h"
 #include "main/main_account.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
@@ -32,7 +33,7 @@ struct AccountChoice {
 
 std::vector<AccountChoice> ListAccountChoices() {
 	std::vector<AccountChoice> out;
-	out.push_back({ 0, u"未选择（禁用）"_q });
+	out.push_back({ 0, tr::ayu_CommentRelayNotSelectedDisabled(tr::now) });
 	for (const auto &[index, account] : Core::App().domain().accounts()) {
 		if (const auto session = account->maybeSession()) {
 			const auto self = session->user();
@@ -50,20 +51,23 @@ std::vector<AccountChoice> ListAccountChoices() {
 
 QString AccountLabelFor(uint64 userId) {
 	if (!userId) {
-		return u"未选择"_q;
+		return tr::ayu_CommentRelayNotSelected(tr::now);
 	}
 	for (const auto &c : ListAccountChoices()) {
 		if (c.userId == userId) {
 			return c.label;
 		}
 	}
-	return u"ID:%1 (未登录)"_q.arg(userId);
+	return tr::ayu_CommentRelayNotLoggedIn(
+		tr::now,
+		lt_item,
+		QString::number(userId));
 }
 
 void BuildAccountPicker(
 		SectionBuilder &builder,
 		const QString &id,
-		const QString &title,
+		rpl::producer<QString> title,
 		bool isMain) {
 	auto currentLabel = rpl::single(rpl::empty)
 		| rpl::then(CommentRelay::ConfigUpdates())
@@ -75,7 +79,7 @@ void BuildAccountPicker(
 	const auto controller = builder.controller();
 	builder.addButton({
 		.id = id,
-		.title = rpl::single(title),
+		.title = rpl::duplicate(title),
 		.label = std::move(currentLabel),
 		.onClick = [=] {
 			const auto choices = ListAccountChoices();
@@ -92,7 +96,7 @@ void BuildAccountPicker(
 			}
 			controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 				SingleChoiceBox(box, {
-					.title = rpl::single(title),
+					.title = rpl::duplicate(title),
 					.options = labels,
 					.initialSelection = initial,
 					.callback = [=](int idx) {
@@ -115,18 +119,18 @@ void BuildAccountPicker(
 
 void BuildContent(SectionBuilder &builder) {
 	builder.addSkip();
-	builder.addSubsectionTitle(rpl::single(u"账号锁定（按数字 user_id）"_q));
-	BuildAccountPicker(builder, u"ayu/relay_main"_q, u"大号（被限制账号）"_q, true);
-	BuildAccountPicker(builder, u"ayu/relay_alt"_q, u"代发小号"_q, false);
+	builder.addSubsectionTitle(tr::ayu_CommentRelayAccounts());
+	BuildAccountPicker(builder, u"ayu/relay_main"_q, tr::ayu_CommentRelayMainAccount(), true);
+	BuildAccountPicker(builder, u"ayu/relay_alt"_q, tr::ayu_CommentRelayAltAccount(), false);
 
 	builder.addSkip();
 	builder.addDivider();
 	builder.addSkip();
 
-	builder.addSubsectionTitle(rpl::single(u"中转开关"_q));
+	builder.addSubsectionTitle(tr::ayu_CommentRelaySwitches());
 	if (const auto cb = builder.addCheckbox({
 		.id = u"ayu/relay_enabled"_q,
-		.title = rpl::single(u"启用评论区代发"_q),
+		.title = tr::ayu_CommentRelayEnable(),
 		.checked = CommentRelay::GetConfig().enabled,
 	})) {
 		cb->checkedChanges() | rpl::on_next([](bool v) {
@@ -137,7 +141,7 @@ void BuildContent(SectionBuilder &builder) {
 	}
 	if (const auto cb = builder.addCheckbox({
 		.id = u"ayu/relay_auto_comments"_q,
-		.title = rpl::single(u"自动覆盖任意公开频道评论区（免入群）"_q),
+		.title = tr::ayu_CommentRelayAutoComments(),
 		.checked = CommentRelay::GetConfig().autoComments,
 	})) {
 		cb->checkedChanges() | rpl::on_next([](bool v) {
@@ -148,7 +152,7 @@ void BuildContent(SectionBuilder &builder) {
 	}
 	if (const auto cb = builder.addCheckbox({
 		.id = u"ayu/relay_skip_admin"_q,
-		.title = rpl::single(u"群主 / 管理员群自动避让"_q),
+		.title = tr::ayu_CommentRelaySkipAdmin(),
 		.checked = CommentRelay::GetConfig().skipAdminGroups,
 	})) {
 		cb->checkedChanges() | rpl::on_next([](bool v) {
@@ -163,20 +167,22 @@ void BuildContent(SectionBuilder &builder) {
 	builder.addSkip();
 
 	const auto controller = builder.controller();
-	builder.addSubsectionTitle(rpl::single(u"代发标识"_q));
+	builder.addSubsectionTitle(tr::ayu_CommentRelayMarkSection());
 	auto markLabel = rpl::single(rpl::empty)
 		| rpl::then(CommentRelay::ConfigUpdates())
 		| rpl::map([] {
 			const auto mark = CommentRelay::GetConfig().relayMark;
-			return mark.isEmpty() ? u"已隐藏"_q : mark;
+			return mark.isEmpty()
+				? tr::ayu_CommentRelayMarkHidden(tr::now)
+				: mark;
 		});
 	builder.addButton({
 		.id = u"ayu/relay_mark"_q,
-		.title = rpl::single(u"代发消息标识文本"_q),
+		.title = tr::ayu_CommentRelayMarkButton(),
 		.label = std::move(markLabel),
 		.onClick = [=] {
 			controller->show(Box<EditMarkBox>(
-				rpl::single(u"代发消息标识文本（留空则隐藏）"_q),
+				tr::ayu_CommentRelayMarkPrompt(),
 				CommentRelay::GetConfig().relayMark,
 				u"↪"_q,
 				[](const QString &value) {
@@ -191,10 +197,10 @@ void BuildContent(SectionBuilder &builder) {
 	builder.addDivider();
 	builder.addSkip();
 
-	builder.addSubsectionTitle(rpl::single(u"状态与日志"_q));
+	builder.addSubsectionTitle(tr::ayu_CommentRelayStatusLogs());
 	builder.addButton({
 		.id = u"ayu/relay_logs"_q,
-		.title = rpl::single(u"查看最近简化日志"_q),
+		.title = tr::ayu_CommentRelayViewLogs(),
 		.onClick = [=] {
 			controller->show(Ui::MakeInformBox(CommentRelay::ReadSimpleLogs(30)));
 		},
@@ -205,7 +211,7 @@ void BuildContent(SectionBuilder &builder) {
 const auto kMeta = BuildHelper({
 	.id = AyuCommentRelay::Id(),
 	.parentId = AyuMain::Id(),
-	.title = u"Comment Relay"_q,
+	.title = &tr::ayu_CategoryCommentRelay,
 	.icon = &st::menuIconChatBubble,
 }, [](SectionBuilder &builder) {
 	BuildContent(builder);
@@ -214,7 +220,7 @@ const auto kMeta = BuildHelper({
 } // namespace
 
 rpl::producer<QString> AyuCommentRelay::title() {
-	return rpl::single(u"Comment Relay"_q);
+	return tr::ayu_CategoryCommentRelay();
 }
 
 AyuCommentRelay::AyuCommentRelay(

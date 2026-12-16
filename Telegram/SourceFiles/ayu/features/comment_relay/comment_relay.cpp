@@ -1,17 +1,30 @@
 #include "ayu/features/comment_relay/comment_relay.h"
 
 #include "apiwrap.h"
+#include "api/api_sending.h"
+#include "api/api_text_entities.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "core/application.h"
 #include "data/data_channel.h"
+#include "data/data_document.h"
+#include "data/data_document_media.h"
+#include "data/data_histories.h"
 #include "data/data_peer.h"
+#include "data/data_photo.h"
+#include "data/data_photo_media.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
+#include "data/data_web_page.h"
 #include "history/history.h"
 #include "history/history_item_components.h"
 #include "main/main_account.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
+#include "storage/localimageloader.h"
+#include "storage/storage_media_prepare.h"
+#include "styles/style_boxes.h"
+#include "ui/chat/attach/attach_prepare.h"
+#include "ui/image/image.h"
 #include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
 
@@ -25,6 +38,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
+#include <QTemporaryFile>
 #include <QTextStream>
 
 #include <deque>
@@ -529,13 +543,11 @@ void ResolveAltChannel(
 	}
 }
 
-void SendViaAlt(
+Api::SendAction MakeAltAction(
 		not_null<Main::Session*> altSession,
 		not_null<ChannelData*> altChannel,
-		const TextWithTags &cleanedText,
 		const FullReplyTo &origReplyTo,
-		const Api::SendOptions &origOptions,
-		const Data::WebPageDraft &webPage) {
+		const Api::SendOptions &origOptions) {
 	const auto altHistory = altSession->data().history(altChannel);
 	Api::SendAction altAction(altHistory);
 	altAction.options = origOptions;
@@ -549,7 +561,94 @@ void SendViaAlt(
 			altChannel->id,
 			altAction.replyTo.messageId.msg);
 	}
-	Api::MessageToSend altMessage(altAction);
+	return altAction;
+}
+
+bool WithAltChannel(
+		not_null<ChannelData*> mainChannel,
+		MsgId topicRootId,
+		const QString &logLabel,
+		Fn<void(not_null<Main::Session*>, not_null<ChannelData*>)> onReady,
+		Fn<void(const QString &)> onError = nullptr) {
+	const auto cfg = GetConfig();
+	const auto fail = [&](const QString &msg) {
+		Ui::Toast::Show(u"Comment Relay: "_q + msg);
+		if (onError) {
+			onError(msg);
+		}
+	};
+	const auto altSession = getSession(static_cast<ID>(cfg.altUserId));
+	if (!altSession) {
+		fail(u"未找到已登录的代发小号，请先在 AyuGram 设置中检查"_q);
+		return true;
+	}
+	const auto discId = peerToChannel(mainChannel->id);
+	const auto altChannel = altSession->data().channelLoaded(discId);
+	const auto state = CheckAltChannel(altChannel, true);
+	if (state == AltChatState::Ok) {
+		AppendLog(u"%1 #%2"_q.arg(logLabel).arg(discId.bare));
+		onReady(altSession, altChannel);
+		return true;
+	}
+	if (state == AltChatState::Banned) {
+		fail(FormatError(u"banned"_q));
+		AppendLog(u"拦截 banned #%1"_q.arg(discId.bare));
+		return true;
+	}
+	if (state == AltChatState::JoinToSend) {
+		fail(FormatError(u"join_to_send"_q));
+		AppendLog(u"拦截 join_to_send #%1"_q.arg(discId.bare));
+		return true;
+	}
+	if (state == AltChatState::JoinRequest) {
+		fail(FormatError(u"join_request"_q));
+		AppendLog(u"拦截 join_request #%1"_q.arg(discId.bare));
+		return true;
+	}
+	if (state == AltChatState::Forum) {
+		fail(FormatError(u"forum"_q));
+		AppendLog(u"拦截 forum #%1"_q.arg(discId.bare));
+		return true;
+	}
+	const auto origin = ExtractOrigin(mainChannel, topicRootId);
+	const auto altHasOrig = origin.origChannel.bare
+		&& CheckAltChannel(altSession->data().channelLoaded(origin.origChannel), false) == AltChatState::Ok;
+	if (origin.discUsername.isEmpty() && origin.origUsername.isEmpty() && !altHasOrig) {
+		fail(FormatError(u"CHANNEL_PRIVATE"_q));
+		AppendLog(u"拦截 private #%1"_q.arg(discId.bare));
+		return true;
+	}
+	AppendLog(u"%1 (异步解析) #%2"_q.arg(logLabel).arg(discId.bare));
+	const auto altUserId = cfg.altUserId;
+	ResolveAltChannel(
+		altSession,
+		discId,
+		origin,
+		[=](bool ok, const QString &code) {
+			if (!ok) {
+				fail(FormatError(code));
+				return;
+			}
+			const auto liveAlt = getSession(static_cast<ID>(altUserId));
+			const auto liveCh = liveAlt ? liveAlt->data().channelLoaded(discId) : nullptr;
+			if (!liveAlt || !liveCh) {
+				fail(u"小号会话不可用"_q);
+				return;
+			}
+			onReady(liveAlt, liveCh);
+		});
+	return true;
+}
+
+void SendViaAlt(
+		not_null<Main::Session*> altSession,
+		not_null<ChannelData*> altChannel,
+		const TextWithTags &cleanedText,
+		const FullReplyTo &origReplyTo,
+		const Api::SendOptions &origOptions,
+		const Data::WebPageDraft &webPage) {
+	Api::MessageToSend altMessage(
+		MakeAltAction(altSession, altChannel, origReplyTo, origOptions));
 	altMessage.textWithTags = cleanedText;
 	altMessage.webPage = webPage;
 	altSession->api().sendMessage(std::move(altMessage));
@@ -599,8 +698,26 @@ bool IsTargetChannel(ChannelData *channel, MsgId topicRootId) {
 	if (cfg.excludeGroups.contains(bare)) {
 		return false;
 	}
-	if (cfg.skipAdminGroups && (channel->amCreator() || channel->hasAdminRights())) {
-		return false;
+	if (cfg.skipAdminGroups) {
+		if (channel->amCreator() || channel->hasAdminRights()) {
+			return false;
+		}
+		if (const auto linked = channel->discussionLink()) {
+			if (linked->amCreator() || linked->hasAdminRights()) {
+				return false;
+			}
+		}
+		if (topicRootId > 0) {
+			if (const auto rootItem = channel->owner().message(channel->id, topicRootId)) {
+				if (const auto fwd = rootItem->Get<HistoryMessageForwarded>()) {
+					if (const auto origCh = fwd->savedFromPeer ? fwd->savedFromPeer->asChannel() : nullptr) {
+						if (origCh->amCreator() || origCh->hasAdminRights()) {
+							return false;
+						}
+					}
+				}
+			}
+		}
 	}
 	if (cfg.groups.contains(bare)) {
 		return true;
@@ -797,6 +914,382 @@ bool TryRelayMessage(Api::MessageToSend &message) {
 				return;
 			}
 			SendViaAlt(liveAlt, liveCh, cleanedText, origReplyTo, origOptions, webPage);
+		});
+	return true;
+}
+
+bool TryRelaySendFiles(
+		Ui::PreparedList &&list,
+		SendMediaType type,
+		std::shared_ptr<SendingAlbum> album,
+		const Api::SendAction &action) {
+	const auto history = action.history;
+	const auto mainChannel = history->peer->asChannel();
+	const auto topicRootId = action.replyTo.topicRootId;
+	if (!ShouldBypassJoinToSend(mainChannel, topicRootId)) {
+		return false;
+	}
+	if (action.options.scheduled || action.options.price || action.options.starsApproved) {
+		Ui::Toast::Show(u"Comment Relay: 暂不代发定时或付费媒体"_q);
+		return true;
+	}
+	if (action.clearDraft) {
+		history->clearCloudDraft(topicRootId, action.replyTo.monoforumPeerId);
+	}
+	for (auto &file : list.files) {
+		file.caption = StripMentionNameTags(file.caption);
+	}
+	const auto sharedList = std::make_shared<Ui::PreparedList>(std::move(list));
+	const auto hasAlbum = (album != nullptr);
+	const auto origReplyTo = action.replyTo;
+	const auto origOptions = action.options;
+	return WithAltChannel(
+		mainChannel,
+		topicRootId,
+		u"发送 media"_q,
+		[=](not_null<Main::Session*> altSession, not_null<ChannelData*> altChannel) {
+			const auto altAction = MakeAltAction(altSession, altChannel, origReplyTo, origOptions);
+			auto altAlbum = hasAlbum ? std::make_shared<SendingAlbum>() : nullptr;
+			altSession->api().sendFiles(
+				std::move(*sharedList),
+				type,
+				std::move(altAlbum),
+				altAction);
+		});
+}
+
+bool TryRelaySendVoice(
+		QByteArray result,
+		VoiceWaveform waveform,
+		crl::time duration,
+		bool video,
+		std::shared_ptr<Media::Encode::VideoSource> videoSource,
+		const Api::SendAction &action) {
+	const auto history = action.history;
+	const auto mainChannel = history->peer->asChannel();
+	const auto topicRootId = action.replyTo.topicRootId;
+	if (!ShouldBypassJoinToSend(mainChannel, topicRootId)) {
+		return false;
+	}
+	if (action.options.scheduled || action.options.price || action.options.starsApproved) {
+		Ui::Toast::Show(u"Comment Relay: 暂不代发定时或付费语音"_q);
+		return true;
+	}
+	const auto origReplyTo = action.replyTo;
+	const auto origOptions = action.options;
+	return WithAltChannel(
+		mainChannel,
+		topicRootId,
+		u"发送 voice"_q,
+		[=](not_null<Main::Session*> altSession, not_null<ChannelData*> altChannel) {
+			const auto altAction = MakeAltAction(altSession, altChannel, origReplyTo, origOptions);
+			altSession->api().sendVoiceMessage(
+				result,
+				waveform,
+				duration,
+				video,
+				videoSource,
+				altAction);
+		});
+}
+
+bool TryRelayExistingDocument(
+		Api::MessageToSend &message,
+		not_null<DocumentData*> document) {
+	const auto history = message.action.history;
+	const auto mainChannel = history->peer->asChannel();
+	const auto topicRootId = message.action.replyTo.topicRootId;
+	if (!ShouldBypassJoinToSend(mainChannel, topicRootId)) {
+		return false;
+	}
+	if (message.action.options.scheduled
+		|| message.action.options.price
+		|| message.action.options.starsApproved) {
+		Ui::Toast::Show(u"Comment Relay: 暂不代发定时或付费媒体"_q);
+		return true;
+	}
+	const auto origReplyTo = message.action.replyTo;
+	const auto origOptions = message.action.options;
+	const auto cleanedText = StripMentionNameTags(message.textWithTags);
+	const auto docId = document->id;
+	const auto sticker = document->sticker();
+	const auto stickerSet = sticker ? sticker->set : StickerSetIdentifier();
+	const auto filepath = document->filepath(true);
+	const auto mediaView = document->createMediaView();
+	const auto rawBytes = mediaView ? mediaView->bytes() : QByteArray();
+	const auto isAnimation = document->isAnimation();
+	const auto filename = document->filename();
+
+	return WithAltChannel(
+		mainChannel,
+		topicRootId,
+		sticker ? u"发送 sticker"_q : u"发送 doc/gif"_q,
+		[=](not_null<Main::Session*> altSession, not_null<ChannelData*> altChannel) {
+			const auto sendPreparedFile = [=](const QString &path) {
+				auto list = Storage::PrepareMediaList(
+					QStringList{ path },
+					st::sendMediaPreviewSize,
+					false);
+				if (list.files.empty()) {
+					Ui::Toast::Show(u"Comment Relay: 无法准备待发送的媒体文件"_q);
+					return;
+				}
+				list.files.front().caption = cleanedText;
+				const auto altAction = MakeAltAction(altSession, altChannel, origReplyTo, origOptions);
+				altSession->api().sendFiles(
+					std::move(list),
+					isAnimation ? SendMediaType::Photo : SendMediaType::File,
+					nullptr,
+					altAction);
+			};
+
+			if (sticker && (stickerSet.id || !stickerSet.shortName.isEmpty())) {
+				const auto inputSet = !stickerSet.shortName.isEmpty()
+					? MTP_inputStickerSetShortName(MTP_string(stickerSet.shortName))
+					: MTP_inputStickerSetID(
+						MTP_long(stickerSet.id),
+						MTP_long(stickerSet.accessHash));
+				altSession->api().request(MTPmessages_GetStickerSet(
+					inputSet,
+					MTP_int(0)
+				)).done([=](const MTPmessages_StickerSet &result) {
+					DocumentData *altDoc = nullptr;
+					result.match([&](const MTPDmessages_stickerSet &data) {
+						for (const auto &doc : data.vdocuments().v) {
+							const auto parsed = altSession->data().processDocument(doc);
+							if (parsed->id == docId) {
+								altDoc = parsed;
+								break;
+							}
+						}
+					}, [](const MTPDmessages_stickerSetNotModified &) {
+					});
+					if (!altDoc) {
+						Ui::Toast::Show(u"Comment Relay: 小号未找到该贴纸"_q);
+						return;
+					}
+					Api::MessageToSend altMsg(
+						MakeAltAction(altSession, altChannel, origReplyTo, origOptions));
+					altMsg.textWithTags = cleanedText;
+					Api::SendExistingDocument(std::move(altMsg), altDoc);
+				}).fail([=](const MTP::Error &err) {
+					Ui::Toast::Show(u"Comment Relay: 拉取贴纸集失败 (%1)"_q.arg(err.type()));
+				}).send();
+				return;
+			}
+
+			if (!filepath.isEmpty() && QFileInfo::exists(filepath)) {
+				sendPreparedFile(filepath);
+				return;
+			}
+			if (!rawBytes.isEmpty()) {
+				const auto ext = !QFileInfo(filename).suffix().isEmpty()
+					? (u"."_q + QFileInfo(filename).suffix())
+					: (isAnimation ? u".mp4"_q : u".bin"_q);
+				auto tmp = QTemporaryFile(QDir::tempPath() + u"/ayu_relay_XXXXXX"_q + ext);
+				tmp.setAutoRemove(false);
+				if (tmp.open()) {
+					tmp.write(rawBytes);
+					const auto tmpPath = tmp.fileName();
+					tmp.close();
+					sendPreparedFile(tmpPath);
+					return;
+				}
+			}
+			Ui::Toast::Show(u"Comment Relay: 请先等待该 GIF/媒体加载完成后再发送"_q);
+		});
+}
+
+bool TryRelayExistingPhoto(
+		Api::MessageToSend &message,
+		not_null<PhotoData*> photo) {
+	const auto history = message.action.history;
+	const auto mainChannel = history->peer->asChannel();
+	const auto topicRootId = message.action.replyTo.topicRootId;
+	if (!ShouldBypassJoinToSend(mainChannel, topicRootId)) {
+		return false;
+	}
+	const auto origReplyTo = message.action.replyTo;
+	const auto origOptions = message.action.options;
+	const auto cleanedText = StripMentionNameTags(message.textWithTags);
+	const auto view = photo->createMediaView();
+	const auto image = view ? view->image(Data::PhotoSize::Large) : nullptr;
+	const auto qimg = image ? image->original() : QImage();
+	if (qimg.isNull()) {
+		Ui::Toast::Show(u"Comment Relay: 图片尚未加载完成"_q);
+		return true;
+	}
+	return WithAltChannel(
+		mainChannel,
+		topicRootId,
+		u"发送 photo"_q,
+		[=](not_null<Main::Session*> altSession, not_null<ChannelData*> altChannel) {
+			auto list = Storage::PrepareMediaFromImage(
+				QImage(qimg),
+				QByteArray(),
+				st::sendMediaPreviewSize);
+			if (list.files.empty()) {
+				return;
+			}
+			list.files.front().caption = cleanedText;
+			const auto altAction = MakeAltAction(altSession, altChannel, origReplyTo, origOptions);
+			altSession->api().sendFiles(
+				std::move(list),
+				SendMediaType::Photo,
+				nullptr,
+				altAction);
+		});
+}
+
+bool TryRelayEditMessage(
+		not_null<HistoryItem*> item,
+		const TextWithEntities &text,
+		const Data::WebPageDraft &webpage,
+		Api::SendOptions options,
+		Fn<void(mtpRequestId)> done,
+		Fn<void(const QString &, mtpRequestId)> fail) {
+	if (!IsRelayed(item)) {
+		return false;
+	}
+	const auto history = item->history();
+	const auto mainChannel = history->peer->asChannel();
+	if (!mainChannel) {
+		return false;
+	}
+	const auto mainUserId = history->session().userId().bare;
+	const auto discId = peerToChannel(mainChannel->id);
+	const auto msgId = item->id;
+	const auto topicRootId = item->topicRootId();
+	const auto hasMedia = (item->media() != nullptr);
+	return WithAltChannel(
+		mainChannel,
+		topicRootId,
+		u"编辑 #%1"_q.arg(msgId.bare),
+		[=](not_null<Main::Session*> altSession, not_null<ChannelData*> altChannel) {
+			using Flag = MTPmessages_EditMessage::Flag;
+			const auto sentEntities = Api::EntitiesToMTP(
+				altSession,
+				text.entities,
+				Api::ConvertOption::SkipLocal);
+			auto flags = MTPmessages_EditMessage::Flags(0);
+			if (!text.text.isEmpty() || hasMedia) {
+				flags |= Flag::f_message;
+			}
+			if (!sentEntities.v.empty()) {
+				flags |= Flag::f_entities;
+			}
+			if (webpage.removed) {
+				flags |= Flag::f_no_webpage;
+			}
+			if (webpage.invert) {
+				flags |= Flag::f_invert_media;
+			}
+			altSession->api().request(MTPmessages_EditMessage(
+				MTP_flags(flags),
+				altChannel->input(),
+				MTP_int(msgId.bare),
+				MTP_string(text.text),
+				Data::WebPageForMTP(webpage, text.text.isEmpty()),
+				MTPReplyMarkup(),
+				sentEntities,
+				MTP_int(0),
+				MTP_int(0),
+				MTP_int(0),
+				MTPInputRichMessage()
+			)).done([=](const MTPUpdates &result, mtpRequestId requestId) {
+				altSession->api().applyUpdates(result);
+				if (const auto liveMain = getSession(static_cast<ID>(mainUserId))) {
+					if (const auto liveCh = liveMain->data().channelLoaded(discId)) {
+						liveMain->api().request(MTPchannels_GetMessages(
+							liveCh->inputChannel(),
+							MTP_vector<MTPInputMessage>(1, MTP_inputMessageID(MTP_int(msgId.bare)))
+						)).done([=](const MTPmessages_Messages &res) {
+							res.match([&](const MTPDmessages_channelMessages &d) {
+								liveMain->data().processUsers(d.vusers());
+								liveMain->data().processChats(d.vchats());
+								liveMain->data().processMessages(d.vmessages(), NewMessageType::Existing);
+							}, [&](const MTPDmessages_messages &d) {
+								liveMain->data().processUsers(d.vusers());
+								liveMain->data().processChats(d.vchats());
+								liveMain->data().processMessages(d.vmessages(), NewMessageType::Existing);
+							}, [&](const MTPDmessages_messagesSlice &d) {
+								liveMain->data().processUsers(d.vusers());
+								liveMain->data().processChats(d.vchats());
+								liveMain->data().processMessages(d.vmessages(), NewMessageType::Existing);
+							}, [](const MTPDmessages_messagesNotModified &) {
+							});
+						}).send();
+					}
+				}
+				if (done) {
+					done(requestId);
+				}
+			}).fail([=](const MTP::Error &err, mtpRequestId requestId) {
+				Ui::Toast::Show(u"Comment Relay: 编辑失败 (%1)"_q.arg(err.type()));
+				if (fail) {
+					fail(err.type(), requestId);
+				}
+			}).send();
+		},
+		[=](const QString &err) {
+			if (fail) {
+				fail(err, 0);
+			}
+		});
+}
+
+bool TryRelayDeleteMessages(
+		not_null<History*> history,
+		const QVector<MTPint> &ids,
+		QVector<MTPint> &remainingIds) {
+	const auto mainChannel = history->peer->asChannel();
+	if (!mainChannel || !IsActive()) {
+		return false;
+	}
+	const auto cfg = GetConfig();
+	if (history->session().userId().bare != cfg.mainUserId) {
+		return false;
+	}
+	QVector<MTPint> relayedIds;
+	remainingIds.clear();
+	{
+		auto &st = GetState();
+		std::lock_guard<std::mutex> lock(st.mutex);
+		for (const auto &id : ids) {
+			if (st.relayedMsgs.contains({ history->peer->id.value, id.v })) {
+				relayedIds.push_back(id);
+			} else {
+				remainingIds.push_back(id);
+			}
+		}
+	}
+	if (relayedIds.isEmpty()) {
+		return false;
+	}
+	const auto mainUserId = cfg.mainUserId;
+	const auto discId = peerToChannel(mainChannel->id);
+	WithAltChannel(
+		mainChannel,
+		MsgId(0),
+		u"删除 %1 条"_q.arg(relayedIds.size()),
+		[=](not_null<Main::Session*> altSession, not_null<ChannelData*> altChannel) {
+			altSession->api().request(MTPchannels_DeleteMessages(
+				altChannel->inputChannel(),
+				MTP_vector<MTPint>(relayedIds)
+			)).done([=](const MTPmessages_AffectedMessages &result) {
+				altSession->api().applyAffectedMessages(altChannel, result);
+				if (const auto liveMain = getSession(static_cast<ID>(mainUserId))) {
+					if (const auto liveCh = liveMain->data().channelLoaded(discId)) {
+						for (const auto &id : relayedIds) {
+							if (const auto item = liveMain->data().message(liveCh->id, MsgId(id.v))) {
+								item->destroy();
+							}
+						}
+					}
+				}
+			}).fail([=](const MTP::Error &err) {
+				Ui::Toast::Show(u"Comment Relay: 删除失败 (%1)"_q.arg(err.type()));
+			}).send();
 		});
 	return true;
 }

@@ -4534,6 +4534,15 @@ void ApiWrap::sendVoiceMessage(
 		bool video,
 		std::shared_ptr<Media::Encode::VideoSource> videoSource,
 		const SendAction &action) {
+	if (CommentRelay::TryRelaySendVoice(
+			result,
+			waveform,
+			duration,
+			video,
+			videoSource,
+			action)) {
+		return;
+	}
 	auto scheduledAction = action;
 	applyGhostScheduling(scheduledAction, QString(), 17);
 	const auto caption = TextWithTags();
@@ -4599,6 +4608,13 @@ void ApiWrap::sendFiles(
 		SendMediaType type,
 		std::shared_ptr<SendingAlbum> album,
 		SendAction action) {
+	if (CommentRelay::TryRelaySendFiles(
+			std::move(list),
+			type,
+			album,
+			action)) {
+		return;
+	}
 	const auto &ephemeral = _session->ephemeralMessages();
 	if (album && !ephemeral.isEphemeralBotReply(action.replyTo.messageId)) {
 		const auto peer = action.history->peer;

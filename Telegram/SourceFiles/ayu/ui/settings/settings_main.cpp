@@ -134,7 +134,7 @@ void BuildCategories(SectionBuilder &builder) {
 		.icon = { &st::menuIconFave },
 	});
 	builder.addSectionButton({
-		.title = rpl::single(u"Comment Relay"_q),
+		.title = tr::ayu_CategoryCommentRelay(),
 		.targetSection = AyuCommentRelay::Id(),
 		.icon = { &st::menuIconChatBubble },
 	});
