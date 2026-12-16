@@ -47,6 +47,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/ayu_url_handlers.h"
 
 
 namespace HistoryView {
@@ -169,9 +170,30 @@ constexpr auto kLogEntryPreviewLines = 2;
 	});
 }
 
+[[nodiscard]] bool HasFixupxIv(not_null<WebPageData*> webpage) {
+	return !webpage->iv
+		&& !AyuUrlHandlers::RewriteTwitterToFixupx(webpage->url).isEmpty();
+}
+
+[[nodiscard]] ClickHandlerPtr FixupxIvClickHandler(
+		not_null<WebPageData*> webpage) {
+	const auto fixupx = AyuUrlHandlers::RewriteTwitterToFixupx(webpage->url);
+	return std::make_shared<LambdaClickHandler>([=](ClickContext context) {
+		const auto my = context.other.value<ClickHandlerContext>();
+		if (const auto controller = my.sessionWindow.get()) {
+			Core::App().iv().openWithIvPreferred(
+				controller,
+				fixupx,
+				context.other,
+				VisitIvShownCallback(context.other));
+		}
+	});
+}
+
 [[nodiscard]] TextWithEntities PageToPhrase(not_null<WebPageData*> page) {
 	const auto type = page->type;
-	const auto text = tr::upper(page->iv
+	const auto isIv = page->iv || HasFixupxIv(page);
+	const auto text = tr::upper(isIv
 		? tr::lng_view_button_iv(tr::now)
 		: page->uniqueGift
 		? tr::lng_view_button_collectible(tr::now)
@@ -231,7 +253,7 @@ constexpr auto kLogEntryPreviewLines = 2;
 			? tr::lng_auction_bar_view(tr::now)
 			: tr::lng_auction_preview_join(tr::now))
 		: QString());
-	if (page->iv) {
+	if (isIv) {
 		return Ui::Text::IconEmoji(&st::historyIvIcon).append(text);
 	}
 	return { text };
@@ -240,6 +262,7 @@ constexpr auto kLogEntryPreviewLines = 2;
 [[nodiscard]] bool HasButton(not_null<WebPageData*> webpage) {
 	const auto type = webpage->type;
 	return webpage->iv
+		|| HasFixupxIv(webpage)
 		|| webpage->uniqueGift
 		|| (type == WebPageType::Message)
 		|| (type == WebPageType::Group)
@@ -526,6 +549,8 @@ QSize WebPage::countOptimalSize() {
 		} else {
 			_openl = _data->iv
 				? IvClickHandler(_data, original)
+				: HasFixupxIv(_data)
+				? FixupxIvClickHandler(_data)
 				: (previewOfHiddenUrl || UrlClickHandler::IsSuspicious(
 					_data->url))
 				? std::make_shared<HiddenUrlClickHandler>(_data->url)
