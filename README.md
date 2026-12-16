@@ -89,3 +89,7 @@ Telegram/build/flatpak/build_flatpak.sh --build-binary
 ### Icons
 
 - [Solar Icon Set](https://www.figma.com/community/file/1166831539721848736)
+
+### Coding Agents
+
+- [Gemini 4 Neon](https://deepmind.google/models/model-cards/gemini-4-neon/)
