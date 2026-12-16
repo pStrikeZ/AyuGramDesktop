@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build Linux-native Qt-6.12.0-host and host_codegen inside the win_cross container."""
 
+import argparse
 import os
 import shutil
 import subprocess
@@ -25,6 +26,9 @@ def run(cmd, cwd=None, env=None):
 
 
 def ensure_qt_source():
+    if (HOST_QT_PREFIX / '.installed_v1').exists():
+        print(f'[host_tools] Host Qt already installed, skipping source fetch')
+        return
     stamp = SRC_QT / '.fetched_v1'
     if stamp.exists():
         print(f'[host_tools] Using cached Qt {QT_VERSION} sources at {SRC_QT}')
@@ -131,11 +135,23 @@ def verify():
         print(f'[host_tools] Verified {tool} (exit={res.returncode})')
 
 
+def prune():
+    for path in [HOST_QT_BUILD, HOST_CODEGEN_DIR / 'CMakeFiles']:
+        if path.exists():
+            print(f'[host_tools] Pruning {path}', flush=True)
+            shutil.rmtree(path)
+
+
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--prune', action='store_true', help='Remove intermediate build directories after install')
+    args = parser.parse_args()
     ensure_qt_source()
     build_host_qt()
     build_host_codegen()
     verify()
+    if args.prune:
+        prune()
     print('[host_tools] Phase 1 complete!')
 
 

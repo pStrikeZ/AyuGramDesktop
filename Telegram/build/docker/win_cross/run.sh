@@ -25,6 +25,8 @@ exec docker run --rm \
     -u "$(id -u):$(id -g)" \
     -e HOME=/tmp \
     -e LC_ALL=C.UTF-8 \
+    -e CI="${CI:-}" \
+    -e QT_VERSION="${QT_VERSION:-6.12.0}" \
     -e CARGO_HOME=/cache/cargo \
     -e XWIN_DIR=/cache/xwin \
     -e NUGET_CACHE_DIR=/cache/nuget \

@@ -1,0 +1,331 @@
+name: Build Multi-Target Packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      enable_lto:
+        description: 'Enable LTO (ThinLTO on Windows, GCC LTO on Linux)'
+        type: boolean
+        default: false
+      rebuild_win_image:
+        description: 'Force rebuild and push win-cross Docker image to GHCR'
+        type: boolean
+        default: false
+      force_rebuild_win_deps:
+        description: 'Bypass Windows dependency cache and rebuild all stages'
+        type: boolean
+        default: false
+      publish_release:
+        description: 'Publish all 3 built artifacts to a Draft GitHub Release'
+        type: boolean
+        default: false
+      release_tag:
+        description: 'Optional tag name when publish_release is true (default: v<version>-<short-sha>)'
+        type: string
+        default: ''
+
+permissions:
+  contents: write
+  packages: write
+
+env:
+  WIN_CROSS_CACHE_DIR: /tmp/win-cross-cache
+  WIN_CROSS_JOBS_LIGHT: '4'
+  WIN_CROSS_JOBS_HEAVY: '4'
+  WIN_CROSS_HOST_JOBS: '4'
+  WIN_CROSS_CARGO_JOBS: '3'
+  FLATPAK_BUILD_JOBS: '4'
+
+jobs:
+  prepare-win-common:
+    name: Prepare Windows Cross Image & Shared Cache
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    outputs:
+      win_image: ${{ steps.image_meta.outputs.win_image }}
+      xwin_key: ${{ steps.cache_keys.outputs.xwin_key }}
+      host_key: ${{ steps.cache_keys.outputs.host_key }}
+
+    steps:
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h
+
+      - name: Checkout repository (submodules needed for host_codegen)
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+          fetch-depth: 1
+
+      - name: Initialize minimal submodules for host_codegen
+        run: |
+          git submodule update --init --depth=1 Telegram/codegen Telegram/ThirdParty/zxcvbn
+
+      - name: Compute image tag and cache keys
+        id: image_meta
+        run: |
+          REPO_LOWER="$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
+          IMG_HASH="$(sha256sum \
+            Telegram/build/docker/win_cross/Dockerfile \
+            Telegram/build/docker/win_cross/bin/nuget \
+            Telegram/build/docker/win_cross/bin/midl \
+            Telegram/build/docker/win_cross/idl_inc/oaidl.idl \
+            Telegram/build/docker/win_cross/idl_inc/ocidl.idl \
+            Telegram/build/docker/win_cross/toolchain-win-clang-cl.cmake \
+            | sha256sum | cut -c1-12)"
+          echo "win_image=ghcr.io/${REPO_LOWER}/win-cross:${IMG_HASH}" >> "$GITHUB_OUTPUT"
+          echo "win_image_latest=ghcr.io/${REPO_LOWER}/win-cross:latest" >> "$GITHUB_OUTPUT"
+
+      - name: Compute shared cache keys
+        id: cache_keys
+        run: |
+          XWIN_HASH="$(sha256sum Telegram/build/docker/win_cross/init_xwin.sh | cut -c1-12)"
+          HOST_HASH="$( (sha256sum Telegram/build/docker/win_cross/build_host_tools.py; find Telegram/cmake/host_codegen -type f | sort | xargs sha256sum) | sha256sum | cut -c1-12 )"
+          echo "xwin_key=win-xwin-${XWIN_HASH}" >> "$GITHUB_OUTPUT"
+          echo "host_key=win-host-${HOST_HASH}" >> "$GITHUB_OUTPUT"
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull or build win-cross Docker image
+        env:
+          WIN_IMAGE: ${{ steps.image_meta.outputs.win_image }}
+          WIN_IMAGE_LATEST: ${{ steps.image_meta.outputs.win_image_latest }}
+        run: |
+          if [ "${{ inputs.rebuild_win_image }}" != "true" ] && docker pull "${WIN_IMAGE}"; then
+            echo "Reusing cached GHCR image ${WIN_IMAGE}"
+          else
+            docker build -t "${WIN_IMAGE}" -t "${WIN_IMAGE_LATEST}" Telegram/build/docker/win_cross
+            docker push "${WIN_IMAGE}"
+            docker push "${WIN_IMAGE_LATEST}"
+          fi
+
+      - name: Cache xwin MSVC CRT and Windows SDK
+        id: cache_xwin
+        uses: actions/cache@v4
+        with:
+          path: /tmp/win-cross-cache/xwin
+          key: ${{ steps.cache_keys.outputs.xwin_key }}
+
+      - name: Initialize xwin cache
+        if: steps.cache_xwin.outputs.cache-hit != 'true'
+        env:
+          WIN_CROSS_IMAGE: ${{ steps.image_meta.outputs.win_image }}
+        run: |
+          Telegram/build/docker/win_cross/run.sh bash Telegram/build/docker/win_cross/init_xwin.sh
+
+      - name: Cache Linux native host tools (Qt host + host_codegen)
+        id: cache_host
+        uses: actions/cache@v4
+        with:
+          path: /tmp/win-cross-cache/host
+          key: ${{ steps.cache_keys.outputs.host_key }}
+          restore-keys: |
+            win-host-
+
+      - name: Build Linux native host tools
+        if: steps.cache_host.outputs.cache-hit != 'true'
+        env:
+          WIN_CROSS_IMAGE: ${{ steps.image_meta.outputs.win_image }}
+        run: |
+          Telegram/build/docker/win_cross/run.sh python3 Telegram/build/docker/win_cross/build_host_tools.py --prune
+
+  build-windows:
+    name: Build Windows (${{ matrix.arch }})
+    needs: prepare-win-common
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x64]
+
+    steps:
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h
+
+      - name: Checkout repository with submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Login to GHCR and pull win-cross image
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull win-cross image
+        run: docker pull "${{ needs.prepare-win-common.outputs.win_image }}"
+
+      - name: Restore xwin cache
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/win-cross-cache/xwin
+          key: ${{ needs.prepare-win-common.outputs.xwin_key }}
+
+      - name: Restore host tools cache
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/win-cross-cache/host
+          key: ${{ needs.prepare-win-common.outputs.host_key }}
+
+      - name: Compute Windows libs cache key
+        id: libs_key
+        run: |
+          DEPS_HASH="$(sha256sum Telegram/build/docker/win_cross/prepare_win_cross.py Telegram/build/docker/win_cross/toolchain-win-clang-cl.cmake | sha256sum | cut -c1-12)"
+          echo "key=win-libs-${{ matrix.arch }}-${DEPS_HASH}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Windows ${{ matrix.arch }} third-party libraries
+        if: inputs.force_rebuild_win_deps != true
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/win-cross-cache/libs/${{ matrix.arch }}
+            /tmp/win-cross-cache/nuget
+          key: ${{ steps.libs_key.outputs.key }}
+          restore-keys: |
+            win-libs-${{ matrix.arch }}-
+
+      - name: Build Windows ${{ matrix.arch }} third-party dependencies
+        env:
+          WIN_CROSS_IMAGE: ${{ needs.prepare-win-common.outputs.win_image }}
+        run: |
+          EXTRA_ARGS=(--arch "${{ matrix.arch }}" --prune)
+          if [ "${{ inputs.force_rebuild_win_deps }}" = "true" ]; then
+            EXTRA_ARGS+=(--force)
+          fi
+          Telegram/build/docker/win_cross/run.sh python3 Telegram/build/docker/win_cross/prepare_win_cross.py "${EXTRA_ARGS[@]}"
+
+      - name: Build Windows ${{ matrix.arch }} AyuGram.exe
+        env:
+          WIN_CROSS_IMAGE: ${{ needs.prepare-win-common.outputs.win_image }}
+          TDESKTOP_API_ID: ${{ secrets.TDESKTOP_API_ID || '2040' }}
+          TDESKTOP_API_HASH: ${{ secrets.TDESKTOP_API_HASH || 'b18441a1ff607e10a989891a5462e627' }}
+        run: |
+          BUILD_ARGS=(--arch "${{ matrix.arch }}" --jobs 4)
+          if [ "${{ inputs.enable_lto }}" = "true" ]; then
+            BUILD_ARGS+=(--lto)
+          else
+            BUILD_ARGS+=(--no-lto)
+          fi
+          Telegram/build/docker/win_cross/run.sh bash Telegram/build/docker/win_cross/build_win_cross.sh "${BUILD_ARGS[@]}"
+
+      - name: Package Windows ${{ matrix.arch }} archive
+        run: |
+          OUT_DIR="out/windows-${{ matrix.arch }}-linux-cross"
+          STAGE="out/pkg-win-${{ matrix.arch }}"
+          mkdir -p "${STAGE}/modules/${{ matrix.arch }}"
+          cp "${OUT_DIR}/AyuGram.exe" "${STAGE}/"
+          cp "${OUT_DIR}/modules/${{ matrix.arch }}/TelegramWidgetHelper.exe" "${STAGE}/modules/${{ matrix.arch }}/"
+          if [ "${{ matrix.arch }}" = "x64" ] && [ -f "${OUT_DIR}/modules/x64/d3d/d3dcompiler_47.dll" ]; then
+            mkdir -p "${STAGE}/modules/x64/d3d"
+            cp "${OUT_DIR}/modules/x64/d3d/d3dcompiler_47.dll" "${STAGE}/modules/x64/d3d/"
+          fi
+          (cd "${STAGE}" && zip -r "../AyuGram-win-${{ matrix.arch }}.zip" .)
+          ls -lh "out/AyuGram-win-${{ matrix.arch }}.zip"
+
+      - name: Upload Windows ${{ matrix.arch }} artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AyuGram-win-${{ matrix.arch }}
+          path: out/AyuGram-win-${{ matrix.arch }}.zip
+          retention-days: 14
+
+  build-linux-flatpak:
+    name: Build Linux (x64 Flatpak)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h
+
+      - name: Checkout repository with submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Install Flatpak and GNOME 50 SDK
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub org.gnome.Platform//50 org.gnome.Sdk//50
+
+      - name: Cache Linux ccache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/linux-ccache
+          key: linux-ccache-${{ github.sha }}
+          restore-keys: |
+            linux-ccache-
+
+      - name: Pull upstream centos_env image
+        run: docker pull ghcr.io/telegramdesktop/tdesktop/centos_env:latest
+
+      - name: Build Linux x64 binary and Flatpak bundle
+        env:
+          TDESKTOP_API_ID: ${{ secrets.TDESKTOP_API_ID || '2040' }}
+          TDESKTOP_API_HASH: ${{ secrets.TDESKTOP_API_HASH || 'b18441a1ff607e10a989891a5462e627' }}
+          CCACHE_MAXSIZE: 2G
+        run: |
+          FP_ARGS=(--build-binary --ccache-dir /tmp/linux-ccache)
+          if [ "${{ inputs.enable_lto }}" != "true" ]; then
+            FP_ARGS+=(--no-lto)
+          fi
+          Telegram/build/flatpak/build_flatpak.sh "${FP_ARGS[@]}"
+          ls -lh out/flatpak/AyuGram-x86_64.flatpak
+
+      - name: Upload Linux x64 Flatpak artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AyuGram-linux-x86_64-flatpak
+          path: out/flatpak/AyuGram-x86_64.flatpak
+          retention-days: 14
+
+  publish-release:
+    name: Create Draft GitHub Release
+    needs: [build-windows, build-linux-flatpak]
+    if: inputs.publish_release == true
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository (for version)
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+          fetch-depth: 1
+
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+
+      - name: Create Draft Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ inputs.release_tag }}"
+          if [ -z "$TAG" ]; then
+            VER="$(grep -E '^AppVersionStr ' Telegram/build/version | awk '{print $2}')"
+            SHORT_SHA="$(echo "${GITHUB_SHA}" | cut -c1-7)"
+            TAG="v${VER:-0.0.0}-${SHORT_SHA}"
+          fi
+          gh release create "$TAG" release-artifacts/* \
+            --draft \
+            --title "AyuGram Desktop ${TAG}" \
+            --notes "Manual multi-target build (LTO=${{ inputs.enable_lto }})."

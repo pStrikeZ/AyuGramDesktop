@@ -2,6 +2,8 @@
 """Cross-build all Windows x64 / arm64 third-party dependencies on Linux inside Docker."""
 
 import argparse
+import hashlib
+import inspect
 import os
 import shutil
 import subprocess
@@ -761,7 +763,19 @@ def stage_tg_angle(ctx: CrossCtx):
 
 def stage_qt(ctx: CrossCtx):
     src_cache = CACHE_DIR / 'src' / f'qt_{QT_VERSION}'
-    assert (src_cache / '.fetched_v1').exists(), 'Run build_host_tools.py first!'
+    if not (src_cache / '.fetched_v1').exists():
+        src_cache.parent.mkdir(parents=True, exist_ok=True)
+        if src_cache.exists():
+            shutil.rmtree(src_cache)
+        run([
+            'git', 'clone', '-b', f'v{QT_VERSION}', '--depth=1',
+            'https://github.com/qt/qt5.git', str(src_cache),
+        ])
+        run([
+            'git', 'submodule', 'update', '--init', '--recursive', '--depth=1',
+            'qtbase', 'qtimageformats', 'qtshadertools', 'qtsvg',
+        ], cwd=src_cache)
+        (src_cache / '.fetched_v1').write_text('ok\n', encoding='utf-8')
     d = ctx.libs_dir / f'qt_{QT_VERSION}'
     patch_stamp = d / '.patched_v1'
     if not patch_stamp.exists():
@@ -1020,28 +1034,80 @@ STAGES = [
 ]
 
 
+def stage_signature(name: str, fn) -> str:
+    payload = inspect.getsource(fn)
+    if name == 'qt':
+        payload += f'\nQT_VERSION={QT_VERSION}\n'
+    return hashlib.sha256(payload.encode('utf-8')).hexdigest()[:16]
+
+
+def prune_libs(ctx: CrossCtx):
+    removable = [
+        ctx.libs_dir / f'qt_{QT_VERSION}',
+        ctx.libs_dir / 'tdesktop_rust' / 'target',
+        ctx.libs_dir / 'wallet-engine',
+        ctx.libs_dir / 'tinyasr',
+        ctx.libs_dir / 'tlottie',
+        ctx.libs_dir / 'tinylid',
+        ctx.libs_dir / 'tmath',
+        ctx.libs_dir / 'tmarkdown',
+        ctx.libs_dir / 'tde2e' / 'out' / 'host',
+        ctx.libs_dir / 'libjxl' / 'build-rel',
+        ctx.libs_dir / 'libheif' / 'build-rel',
+        ctx.libs_dir / 'libavif' / 'build-rel',
+        ctx.libs_dir / 'libwebp' / 'build-rel',
+        ctx.libs_dir / 'libvpx' / 'build-rel',
+        ctx.libs_dir / 'zlib' / 'build-rel',
+        ctx.libs_dir / 'mozjpeg' / 'build-rel',
+        ctx.libs_dir / 'openal-soft' / 'build' / 'CMakeFiles',
+        ctx.libs_dir / 'tg_owt' / 'out' / 'Release' / 'CMakeFiles',
+        ctx.libs_dir / 'tg_angle' / 'out' / 'CMakeFiles',
+    ]
+    for path in removable:
+        if path.exists():
+            print(f'[win_cross:{ctx.arch}] Prune {path}', flush=True)
+            shutil.rmtree(path, ignore_errors=True)
+    for obj in ctx.libs_dir.rglob('*.obj'):
+        obj.unlink(missing_ok=True)
+    for git_dir in list(ctx.libs_dir.rglob('.git')):
+        if git_dir.is_dir():
+            shutil.rmtree(git_dir, ignore_errors=True)
+        elif git_dir.is_file():
+            git_dir.unlink(missing_ok=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--arch', required=True, choices=['x64', 'arm64'])
     parser.add_argument('--only', default='', help='Comma-separated list of stage names to run')
     parser.add_argument('--force', action='store_true', help='Re-run even if stage stamp exists')
+    parser.add_argument('--prune', action='store_true', help='Remove intermediate build files after staging')
     args = parser.parse_args()
 
     ctx = CrossCtx(args.arch)
     os.environ['WIN_CROSS_ARCH'] = ctx.arch
     only_set = set(s.strip() for s in args.only.split(',') if s.strip())
+    is_ci = os.environ.get('CI', '').lower() == 'true'
 
     for name, fn in STAGES:
         if only_set and name not in only_set:
             continue
         stamp = ctx.stamps_dir / f'{name}.done'
+        sig = stage_signature(name, fn)
+        cached = False
         if stamp.exists() and not args.force:
+            saved = stamp.read_text(encoding='utf-8').strip()
+            cached = (saved == sig) or (not is_ci and saved == 'ok')
+        if cached:
             print(f'[win_cross:{ctx.arch}] SKIP {name} (cached)', flush=True)
             continue
         print(f'================ [win_cross:{ctx.arch}] STAGE: {name} ================', flush=True)
         fn(ctx)
-        stamp.write_text('ok\n', encoding='utf-8')
+        stamp.write_text(sig + '\n', encoding='utf-8')
         print(f'================ [win_cross:{ctx.arch}] DONE:  {name} ================', flush=True)
+
+    if args.prune:
+        prune_libs(ctx)
 
 
 if __name__ == '__main__':

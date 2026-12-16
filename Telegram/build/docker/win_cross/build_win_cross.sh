@@ -6,6 +6,7 @@ API_ID="${TDESKTOP_API_ID:-2040}"
 API_HASH="${TDESKTOP_API_HASH:-b18441a1ff607e10a989891a5462e627}"
 QT_VERSION="${QT_VERSION:-6.12.0}"
 JOBS="${WIN_CROSS_JOBS_HEAVY:-7}"
+ENABLE_LTO=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -25,6 +26,14 @@ while [ $# -gt 0 ]; do
             JOBS="$2"
             shift 2
             ;;
+        --lto)
+            ENABLE_LTO=1
+            shift
+            ;;
+        --no-lto)
+            ENABLE_LTO=0
+            shift
+            ;;
         *)
             echo "Unknown option: $1" >&2
             exit 1
@@ -33,7 +42,7 @@ while [ $# -gt 0 ]; do
 done
 
 if [ "$ARCH" != "x64" ] && [ "$ARCH" != "arm64" ]; then
-    echo "Usage: $0 --arch <x64|arm64> [--api-id ID] [--api-hash HASH] [--jobs N]" >&2
+    echo "Usage: $0 --arch <x64|arm64> [--api-id ID] [--api-hash HASH] [--jobs N] [--lto|--no-lto]" >&2
     exit 1
 fi
 
@@ -61,7 +70,16 @@ apply_patch_if_needed() {
 apply_patch_if_needed /work/tdesktop/Telegram/lib_webview "${PATCHES_DIR}/lib_webview_clang_cl.patch"
 apply_patch_if_needed /work/tdesktop/Telegram/lib_ui "${PATCHES_DIR}/lib_ui_clang_cl.patch"
 
-echo "[build_win_cross] Configuring Windows ${ARCH} (${SPECIAL_TARGET}) -> ${OUT_DIR}"
+EXTRA_CXX_FLAGS="/FI/work/tdesktop/Telegram/build/docker/win_cross/clang_cl_compat.h -Wno-c++11-narrowing -Wno-clang-cl-pch -Wno-deprecated-this-capture"
+EXTRA_C_FLAGS=""
+LTO_CMAKE_FLAG="OFF"
+if [ "$ENABLE_LTO" -eq 1 ]; then
+    EXTRA_CXX_FLAGS="${EXTRA_CXX_FLAGS} -flto=thin"
+    EXTRA_C_FLAGS="-flto=thin"
+    LTO_CMAKE_FLAG="ON"
+fi
+
+echo "[build_win_cross] Configuring Windows ${ARCH} (${SPECIAL_TARGET}, LTO=${LTO_CMAKE_FLAG}) -> ${OUT_DIR}"
 cmake -S /work/tdesktop -B "${OUT_DIR}" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_TOOLCHAIN_FILE="${TOOLCHAIN}" \
@@ -77,8 +95,9 @@ cmake -S /work/tdesktop -B "${OUT_DIR}" -G Ninja \
     -DDESKTOP_APP_HOST_CODEGEN_DIR="${HOST_CODEGEN}" \
     -DDESKTOP_APP_DISABLE_CRASH_REPORTS=ON \
     -DDESKTOP_APP_DISABLE_AUTOUPDATE=ON \
-    -DDESKTOP_APP_ENABLE_LTO=OFF \
-    -DWIN_CROSS_EXTRA_CXX_FLAGS="/FI/work/tdesktop/Telegram/build/docker/win_cross/clang_cl_compat.h -Wno-c++11-narrowing -Wno-clang-cl-pch -Wno-deprecated-this-capture" \
+    -DDESKTOP_APP_ENABLE_LTO="${LTO_CMAKE_FLAG}" \
+    -DWIN_CROSS_EXTRA_C_FLAGS="${EXTRA_C_FLAGS}" \
+    -DWIN_CROSS_EXTRA_CXX_FLAGS="${EXTRA_CXX_FLAGS}" \
     -DTDESKTOP_API_ID="${API_ID}" \
     -DTDESKTOP_API_HASH="${API_HASH}" \
     -DCMAKE_JOB_POOLS="compile=${JOBS};link=1" \
