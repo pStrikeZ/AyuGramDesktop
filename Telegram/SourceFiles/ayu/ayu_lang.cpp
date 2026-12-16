@@ -160,6 +160,40 @@ void AyuLanguage::applyBuiltinTranslations() {
 	apply("ayu_CommentRelayMarkHidden", "已隐藏", "已隱藏");
 	apply("ayu_CommentRelayStatusLogs", "状态与日志", "狀態與日誌");
 	apply("ayu_CommentRelayViewLogs", "查看最近简化日志", "檢視最近簡化日誌");
+	apply("ayu_CategoryScheduledRead", "定时清未读", "定時清未讀");
+	apply("ayu_ScheduledReadRulesTitle", "当前账号规则", "目前帳號規則");
+	apply("ayu_ScheduledReadEmpty", "当前账号暂未配置规则。", "目前帳號尚未設定規則。");
+	apply("ayu_ScheduledReadAddRule", "添加规则", "新增規則");
+	apply("ayu_ScheduledReadEditRule", "编辑规则", "編輯規則");
+	apply("ayu_ScheduledReadRuleEnabled", "启用规则", "啟用規則");
+	apply("ayu_ScheduledReadTriggerMode", "触发方式", "觸發方式");
+	apply("ayu_ScheduledReadTriggerInterval", "固定间隔", "固定間隔");
+	apply("ayu_ScheduledReadTriggerWeekly", "按周定点", "按週定點");
+	apply("ayu_ScheduledReadTriggerStartup", "启动时", "啟動時");
+	apply("ayu_ScheduledReadIntervalPlaceholder", "间隔分钟数（如 60）", "間隔分鐘數（如 60）");
+	apply("ayu_ScheduledReadIntervalSummary", "每 {item} 分钟", "每 {item} 分鐘");
+	apply("ayu_ScheduledReadTimesPlaceholder", "触发时间 HH:mm（如 09:00, 23:00）", "觸發時間 HH:mm（如 09:00, 23:00）");
+	apply("ayu_ScheduledReadScopeMode", "清理范围", "清理範圍");
+	apply("ayu_ScheduledReadScopeAll", "全部聊天", "全部聊天");
+	apply("ayu_ScheduledReadScopeFolders", "指定文件夹", "指定資料夾");
+	apply("ayu_ScheduledReadScopeFoldersCount", "{item} 个文件夹", "{item} 個資料夾");
+	apply("ayu_ScheduledReadIncludeArchived", "包含已归档", "包含已封存");
+	apply("ayu_ScheduledReadArchivedShort", "归档", "封存");
+	apply("ayu_ScheduledReadNoFolders", "当前账号没有自定义文件夹。", "目前帳號沒有自訂資料夾。");
+	apply("ayu_ScheduledReadRunAllNow", "立即执行已启用规则", "立即執行已啟用規則");
+	apply("ayu_ScheduledReadDoneToast", "已执行未读清理。", "已執行未讀清理。");
+	apply("ayu_ScheduledReadInvalidWeekly", "请至少选择一个星期和一个 HH:mm 时间点。", "請至少選擇一個星期與一個 HH:mm 時間點。");
+	apply("ayu_ScheduledReadSelectFolder", "请至少选择一个文件夹或开启包含已归档。", "請至少選擇一個資料夾或開啟包含已封存。");
+	apply("ayu_ScheduledReadEveryDay", "每天", "每天");
+	apply("ayu_ScheduledReadWeekdays", "工作日", "工作日");
+	apply("ayu_ScheduledReadWeekends", "周末", "週末");
+	apply("ayu_ScheduledReadMon", "周一", "週一");
+	apply("ayu_ScheduledReadTue", "周二", "週二");
+	apply("ayu_ScheduledReadWed", "周三", "週三");
+	apply("ayu_ScheduledReadThu", "周四", "週四");
+	apply("ayu_ScheduledReadFri", "周五", "週五");
+	apply("ayu_ScheduledReadSat", "周六", "週六");
+	apply("ayu_ScheduledReadSun", "周日", "週日");
 }
 
 void AyuLanguage::saveCachedLanguage(

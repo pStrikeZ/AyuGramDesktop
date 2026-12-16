@@ -7,6 +7,7 @@
 #include "ayu/ayu_infra.h"
 
 #include "ayu/data/ayu_database.h"
+#include "ayu/features/scheduled_read/scheduled_read.h"
 #include "ayu/features/translator/ayu_translator.h"
 #include "ayu/ui/ayu_logo.h"
 #include "ayu/utils/rc_manager.h"
@@ -78,6 +79,7 @@ void init() {
 	InitWorker();
 	InitRCManager();
 	InitTranslator();
+	ScheduledRead::Init();
 }
 
 } // namespace AyuInfra
