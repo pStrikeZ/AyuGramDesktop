@@ -16,7 +16,7 @@
 #include "styles/style_settings.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/boxes/single_choice_box.h"
-#include "ui/widgets/checkbox.h"
+#include "ui/widgets/buttons.h"
 #include "ui/wrap/vertical_layout.h"
 #include "window/window_session_controller.h"
 
@@ -80,6 +80,7 @@ void BuildAccountPicker(
 	builder.addButton({
 		.id = id,
 		.title = rpl::duplicate(title),
+		.st = &st::settingsButtonNoIcon,
 		.label = std::move(currentLabel),
 		.onClick = [=] {
 			const auto choices = ListAccountChoices();
@@ -128,50 +129,45 @@ void BuildContent(SectionBuilder &builder) {
 	builder.addSkip();
 
 	builder.addSubsectionTitle(tr::ayu_CommentRelaySwitches());
-	if (const auto cb = builder.addCheckbox({
-		.id = u"ayu/relay_enabled"_q,
-		.title = tr::ayu_CommentRelayEnable(),
-		.checked = CommentRelay::GetConfig().enabled,
-	})) {
-		cb->checkedChanges() | rpl::on_next([](bool v) {
-			auto cfg = CommentRelay::GetConfig();
-			cfg.enabled = v;
-			CommentRelay::SetConfig(cfg);
-		}, cb->lifetime());
-	}
-	if (const auto cb = builder.addCheckbox({
-		.id = u"ayu/relay_auto_comments"_q,
-		.title = tr::ayu_CommentRelayAutoComments(),
-		.checked = CommentRelay::GetConfig().autoComments,
-	})) {
-		cb->checkedChanges() | rpl::on_next([](bool v) {
-			auto cfg = CommentRelay::GetConfig();
-			cfg.autoComments = v;
-			CommentRelay::SetConfig(cfg);
-		}, cb->lifetime());
-	}
-	if (const auto cb = builder.addCheckbox({
-		.id = u"ayu/relay_only_join_to_send"_q,
-		.title = tr::ayu_CommentRelayOnlyJoinToSend(),
-		.checked = CommentRelay::GetConfig().onlyJoinToSend,
-	})) {
-		cb->checkedChanges() | rpl::on_next([](bool v) {
-			auto cfg = CommentRelay::GetConfig();
-			cfg.onlyJoinToSend = v;
-			CommentRelay::SetConfig(cfg);
-		}, cb->lifetime());
-	}
-	if (const auto cb = builder.addCheckbox({
-		.id = u"ayu/relay_skip_admin"_q,
-		.title = tr::ayu_CommentRelaySkipAdmin(),
-		.checked = CommentRelay::GetConfig().skipAdminGroups,
-	})) {
-		cb->checkedChanges() | rpl::on_next([](bool v) {
-			auto cfg = CommentRelay::GetConfig();
-			cfg.skipAdminGroups = v;
-			CommentRelay::SetConfig(cfg);
-		}, cb->lifetime());
-	}
+	const auto addToggle = [&](
+			const QString &id,
+			rpl::producer<QString> title,
+			bool initial,
+			Fn<void(CommentRelay::Config &, bool)> setter) {
+		if (const auto btn = builder.addButton({
+			.id = id,
+			.title = std::move(title),
+			.st = &st::settingsButtonNoIcon,
+			.toggled = rpl::single(initial),
+		})) {
+			btn->toggledValue() | rpl::on_next([=](bool v) {
+				auto cfg = CommentRelay::GetConfig();
+				setter(cfg, v);
+				CommentRelay::SetConfig(cfg);
+			}, btn->lifetime());
+		}
+	};
+	const auto curCfg = CommentRelay::GetConfig();
+	addToggle(
+		u"ayu/relay_enabled"_q,
+		tr::ayu_CommentRelayEnable(),
+		curCfg.enabled,
+		[](CommentRelay::Config &c, bool v) { c.enabled = v; });
+	addToggle(
+		u"ayu/relay_auto_comments"_q,
+		tr::ayu_CommentRelayAutoComments(),
+		curCfg.autoComments,
+		[](CommentRelay::Config &c, bool v) { c.autoComments = v; });
+	addToggle(
+		u"ayu/relay_only_join_to_send"_q,
+		tr::ayu_CommentRelayOnlyJoinToSend(),
+		curCfg.onlyJoinToSend,
+		[](CommentRelay::Config &c, bool v) { c.onlyJoinToSend = v; });
+	addToggle(
+		u"ayu/relay_skip_admin"_q,
+		tr::ayu_CommentRelaySkipAdmin(),
+		curCfg.skipAdminGroups,
+		[](CommentRelay::Config &c, bool v) { c.skipAdminGroups = v; });
 
 	builder.addSkip();
 	builder.addDivider();
@@ -190,6 +186,7 @@ void BuildContent(SectionBuilder &builder) {
 	builder.addButton({
 		.id = u"ayu/relay_mark"_q,
 		.title = tr::ayu_CommentRelayMarkButton(),
+		.st = &st::settingsButtonNoIcon,
 		.label = std::move(markLabel),
 		.onClick = [=] {
 			controller->show(Box<EditMarkBox>(
@@ -212,6 +209,7 @@ void BuildContent(SectionBuilder &builder) {
 	builder.addButton({
 		.id = u"ayu/relay_logs"_q,
 		.title = tr::ayu_CommentRelayViewLogs(),
+		.st = &st::settingsButtonNoIcon,
 		.onClick = [=] {
 			controller->show(Ui::MakeInformBox(CommentRelay::ReadSimpleLogs(30)));
 		},
