@@ -1207,6 +1207,9 @@ void Instance::openWithIvPreferred(
 				)).send();
 			}
 			if ((pending || (empty && attempt < 2)) && attempt < 4) {
+				if (attempt == 0) {
+					Ui::Toast::Show(tr::ayu_LoadingInstantView(tr::now));
+				}
 				_ivRequestId = 0;
 				base::call_delayed(1200, session, [=] {
 					if (_ivRequestSession == session.get()

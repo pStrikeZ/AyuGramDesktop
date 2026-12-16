@@ -165,6 +165,7 @@ void AyuLanguage::applyBuiltinTranslations() {
 	apply("ayu_DisableUnreadIndicators", "关闭未读角标", "關閉未讀角標");
 	apply("ayu_CategoryMod", "pStrikeZ Mod", "pStrikeZ Mod");
 	apply("ayu_ModTwitterFixupxIv", "X / Twitter 链接走 fixupx 即时预览", "X / Twitter 連結走 fixupx 即時預覽");
+	apply("ayu_LoadingInstantView", "正在加载即时预览...", "正在載入即時預覽...");
 	apply("ayu_CategoryScheduledRead", "定时清未读", "定時清未讀");
 	apply("ayu_ScheduledReadRulesTitle", "当前账号规则", "目前帳號規則");
 	apply("ayu_ScheduledReadEmpty", "当前账号暂未配置规则。", "目前帳號尚未設定規則。");
