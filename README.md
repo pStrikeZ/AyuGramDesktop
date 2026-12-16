@@ -1,146 +1,85 @@
-# AyuGram
+# AyuGram (pStrikeZ Mod)
 
 ![AyuGram Logo](.github/AyuGram.png) ![AyuChan](.github/AyuChan.png)
 
-[ English  |   [Русский](README-RU.md) ]
+A personal fork of [AyuGram Desktop](https://github.com/AyuGram/AyuGramDesktop) with additional quality-of-life features and a Linux-based cross-compilation pipeline for Windows (x64 & ARM64) and Linux Flatpak.
 
 ## Features
 
+### pStrikeZ Mod Additions
+
+- **Comment Relay** (`AyuGram Preferences -> pStrikeZ Mod -> Comment Relay`)
+  - Relay channel comments (text, media, stickers, GIFs, voice/video notes, albums, edits, and deletes) through a secondary logged-in account without joining discussion groups on your main account.
+  - Supports `Auto-Cover Public Comments`, `Only When Join Required`, `Skip Managed Groups`, customizable relayed-message mark (default `↪`), `Relay a message...` compose placeholder, and alt-account Send-As avatar/channel switching.
+- **Scheduled Read** (`AyuGram Preferences -> pStrikeZ Mod -> Scheduled Read`)
+  - Per-account multi-rule automatic mark-as-read scheduler supporting fixed intervals, weekly schedules with multiple `HH:mm` timestamps per day, and on-startup triggers.
+  - Configurable scope (all chats or selected folders, optional archived chats), automatically skips when Ghost Mode is active, and houses the manual `Read on Server` action.
+- **X / Twitter FixupX Instant View** (`AyuGram Preferences -> pStrikeZ Mod`)
+  - Opens `x.com` / `twitter.com` links via `fixupx.com` Instant View with an explicit Instant View button on link previews, automatic retry when Telegram's server is still crawling the page, and a loading toast.
+- **Per-Account & Archived Chats Unread Indicators Toggle**
+  - Right-click any logged-in account or the main-menu `Archived Chats` button to independently hide/show unread badges and counters.
+- **Shared Regex Filter Admin Bypass**
+  - Option in Filters (`Ignore Shared Filters (Can Delete)`) to skip shared regex rules in chats where you have delete-message permissions without affecting blocked-user hiding or per-dialog rules.
+- **Cleaner Main Drawer**
+  - Moved `Money` and `News` into Settings (without `NEW` badges) and moved `Read on Server` into Scheduled Read.
+
+### Upstream AyuGram Features
+
 - Full ghost mode (flexible)
-- Messages history
-- Anti-recall
-- Font customization
+- Messages history & anti-recall
+- Regex message filters
+- Font customization & enhanced appearance
 - Streamer mode
 - Local Telegram Premium
 - Translator
-- Media preview & quick reaction on force click (macOS)
-- Enhanced appearance
 
-And many more. Check out our [Documentation](https://docs.ayugram.one/desktop/).
-
-<h3>
-  <details>
-    <summary>Preview</summary>
-    <table>
-      <tr>
-        <td><img src='.github/demos/demo1.png' width='268' alt='Preferences'></td>
-        <td><img src='.github/demos/demo2.png' width='268' alt='AyuGram Options'></td>
-        <td><img src='.github/demos/demo3.png' width='268' alt='Message Filters'></td>
-      </tr>
-      <tr>
-        <td><img src='.github/demos/demo4.png' width='268' alt='Appearance'></td>
-        <td><img src='.github/demos/demo5.png' width='268' alt='Chats'></td>
-      </tr>
-    </table>
-  </details>
-</h3>
+Check out upstream [AyuGram Documentation](https://docs.ayugram.one/desktop/) for more details.
 
 ## Downloads
 
-### Windows
+Prebuilt packages for **Windows (x64)**, **Windows (ARM64)**, and **Linux (x64 Flatpak)** are built via GitHub Actions — grab them directly from the [Actions](https://github.com/pStrikeZ/AyuGramDesktop/actions) artifacts or [Releases](https://github.com/pStrikeZ/AyuGramDesktop/releases) page.
 
-#### Official
+> **macOS users:** good luck.
 
-You can download prebuilt Windows binary from [Releases tab](https://github.com/AyuGram/AyuGramDesktop/releases) or from
-the [Telegram channel](https://t.me/AyuGramReleases).
+## Building Manually (Cross-Compilation on Linux)
 
-#### Winget
+### Windows (x64 / ARM64) on Linux
 
-```bash
-winget install RadolynLabs.AyuGramDesktop
-```
-
-#### Scoop
+Cross-compiled on Linux using Docker + `clang-cl` + `lld-link` + `xwin` (no Windows VM or MSVC installation required):
 
 ```bash
-scoop bucket add extras
-scoop install ayugram
+# 1. Build the Docker image and initialize xwin MSVC CRT + Windows SDK
+Telegram/build/docker/win_cross/run.sh --build-image bash Telegram/build/docker/win_cross/init_xwin.sh
+
+# 2. Build native Linux host tools (Qt host tools + codegen)
+Telegram/build/docker/win_cross/run.sh python3 Telegram/build/docker/win_cross/build_host_tools.py
+
+# 3. Build Windows third-party dependencies (x64 or arm64)
+Telegram/build/docker/win_cross/run.sh python3 Telegram/build/docker/win_cross/prepare_win_cross.py --arch x64
+
+# 4. Build AyuGram.exe (add --lto for ThinLTO release builds)
+Telegram/build/docker/win_cross/run.sh bash Telegram/build/docker/win_cross/build_win_cross.sh --arch x64
 ```
 
-#### Self-built
+See [Telegram/build/docker/win_cross/README.md](Telegram/build/docker/win_cross/README.md) for full details and cache configuration.
 
-Follow [official guide](https://github.com/AyuGram/AyuGramDesktop/blob/dev/docs/building-win.md) if you want to
-build by yourself.
-
-### macOS
-
-#### Official
-
-You can download prebuilt macOS package from [Releases tab](https://github.com/AyuGram/AyuGramDesktop/releases).
-
-#### Homebrew
+### Linux (x64 Flatpak)
 
 ```bash
-brew install --cask ayugram
+Telegram/build/flatpak/build_flatpak.sh --build-binary
 ```
-
-### Arch Linux
-
-#### From source (recommended)
-
-Install `ayugram-desktop` from [AUR](https://aur.archlinux.org/packages/ayugram-desktop).
-
-#### Prebuilt binaries
-
-Install `ayugram-desktop-bin` from [AUR](https://aur.archlinux.org/packages/ayugram-desktop-bin).
-
-Note: these binaries aren't officially maintained by us.
-
-### NixOS
-
-#### Flake (recommended)
-
-Install `ayugram-desktop` from [ndfined-crp/ayugram-desktop](https://github.com/ndfined-crp/ayugram-desktop)
-
-#### Nixpkgs
-
-Install `ayugram-desktop` from [nixpkgs](https://search.nixos.org/packages?channel=unstable&show=ayugram-desktop)
-
-### ALT Linux
-
-[Sisyphus](https://packages.altlinux.org/en/sisyphus/srpms/ayugram-desktop/)
-
-### Gentoo Linux
-
-See [this repository](https://codeberg.org/OverLessArtem/ayugram-ebuild-gentoo) for installation manual.
-
-### Void Linux
-See [this repository](https://codeberg.org/OverLessArtem/ayugram-template-void) for installation manual.
-
-### EPM
-
-`epm play ayugram`
-
-### Fedora
-
-From [RPM Fusion](https://admin.rpmfusion.org/pkgdb/package/free/ayugram-desktop/) repository.
-
-```bash
-dnf install ayugram-desktop
-```
-
-### Any other Linux distro
-
-Flatpak: https://github.com/0FL01/AyuGramDesktop-flatpak
-
-Or follow the [official guide](https://github.com/AyuGram/AyuGramDesktop/blob/dev/docs/building-linux.md).
-
-## Donation
-
-Enjoy using **AyuGram**? Consider sending us a tip!
-
-[Here's available methods.](https://docs.ayugram.one/donate/)
 
 ## Credits
 
-### Telegram clients
+### Upstream & Telegram Clients
 
+- [AyuGram Desktop](https://github.com/AyuGram/AyuGramDesktop)
 - [Telegram Desktop](https://github.com/telegramdesktop/tdesktop)
 - [Kotatogram](https://github.com/kotatogram/kotatogram-desktop)
 - [64Gram](https://github.com/TDesktop-x64/tdesktop)
 - [Forkgram](https://github.com/forkgram/tdesktop)
 
-### Libraries used
+### Libraries Used
 
 - [JSON for Modern C++](https://github.com/nlohmann/json)
 - [SQLite](https://github.com/sqlite/sqlite)
@@ -150,7 +89,3 @@ Enjoy using **AyuGram**? Consider sending us a tip!
 ### Icons
 
 - [Solar Icon Set](https://www.figma.com/community/file/1166831539721848736)
-
-### Bots
-
-- [TelegramDB](https://t.me/tgdatabase) for username lookup by ID (until closing free inline mode at 2 April 2026)
