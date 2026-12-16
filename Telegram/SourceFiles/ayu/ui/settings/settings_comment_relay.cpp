@@ -3,6 +3,7 @@
 #include "ayu/features/comment_relay/comment_relay.h"
 #include "ayu/ui/boxes/edit_mark_box.h"
 #include "ayu/ui/settings/settings_main.h"
+#include "ayu/ui/settings/settings_mod.h"
 #include "boxes/abstract_box.h"
 #include "core/application.h"
 #include "data/data_user.h"
@@ -219,7 +220,7 @@ void BuildContent(SectionBuilder &builder) {
 
 const auto kMeta = BuildHelper({
 	.id = AyuCommentRelay::Id(),
-	.parentId = AyuMain::Id(),
+	.parentId = AyuMod::Id(),
 	.title = &tr::ayu_CategoryCommentRelay,
 	.icon = &st::menuIconChatBubble,
 }, [](SectionBuilder &builder) {

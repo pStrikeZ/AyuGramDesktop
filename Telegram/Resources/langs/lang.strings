@@ -10080,6 +10080,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_CommentRelayPlaceholder" = "Relay a message...";
 "ayu_EnableUnreadIndicators" = "Enable Unread Indicators";
 "ayu_DisableUnreadIndicators" = "Disable Unread Indicators";
+"ayu_CategoryMod" = "pStrikeZ Mod";
+"ayu_ModTwitterFixupxIv" = "X/Twitter FixupX Instant View";
 "ayu_CategoryScheduledRead" = "Scheduled Read";
 "ayu_ScheduledReadRulesTitle" = "Rules (Current Account)";
 "ayu_ScheduledReadEmpty" = "No rules configured for this account.";

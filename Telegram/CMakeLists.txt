@@ -200,6 +200,8 @@ set(ayugram_files
         ayu/ui/settings/settings_main.h
         ayu/ui/settings/settings_comment_relay.cpp
         ayu/ui/settings/settings_comment_relay.h
+        ayu/ui/settings/settings_mod.cpp
+        ayu/ui/settings/settings_mod.h
         ayu/ui/settings/settings_scheduled_read.cpp
         ayu/ui/settings/settings_scheduled_read.h
         ayu/ui/settings/settings_other.cpp

@@ -5,6 +5,7 @@
 //
 // Copyright @Radolyn, 2026
 #include "ayu/ayu_settings.h"
+#include "ayu/ayu_mod_settings.h"
 #include "ayu/ayu_unread_indicators.h"
 
 #include "ayu/features/filters/filters_cache_controller.h"
@@ -59,6 +60,7 @@ template <typename Type>
 std::set<uint64> gUnreadIndicatorsDisabled;
 std::set<uint64> gArchiveUnreadIndicatorsDisabled;
 rpl::event_stream<> gArchiveUnreadIndicatorsUpdates;
+bool gTwitterFixupxIv = true;
 
 [[nodiscard]] json ReadSettingsJson() {
 	auto file = QFile(SettingsPath());
@@ -1261,6 +1263,7 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"streamerMode", s._streamerMode.current()},
 		{"unreadIndicatorsDisabled", gUnreadIndicatorsDisabled},
 		{"archiveUnreadIndicatorsDisabled", gArchiveUnreadIndicatorsDisabled},
+		{"twitterFixupxIv", gTwitterFixupxIv},
 		{"messageShotSettings", s._messageShotSettings}
 	};
 }
@@ -1380,6 +1383,7 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._streamerMode = ValueOr(j, "streamerMode", defaults._streamerMode.current());
 	gUnreadIndicatorsDisabled = ValueOr(j, "unreadIndicatorsDisabled", std::set<uint64>{});
 	gArchiveUnreadIndicatorsDisabled = ValueOr(j, "archiveUnreadIndicatorsDisabled", std::set<uint64>{});
+	gTwitterFixupxIv = ValueOr(j, "twitterFixupxIv", true);
 
 	const auto messageShotSettings = j.find("messageShotSettings");
 	if (messageShotSettings != j.end() && messageShotSettings->is_object()) {
@@ -1421,3 +1425,19 @@ rpl::producer<> ArchiveUpdates() {
 }
 
 } // namespace AyuUnreadIndicators
+
+namespace AyuModSettings {
+
+bool TwitterFixupxIv() {
+	return gTwitterFixupxIv;
+}
+
+void SetTwitterFixupxIv(bool enabled) {
+	if (gTwitterFixupxIv == enabled) {
+		return;
+	}
+	gTwitterFixupxIv = enabled;
+	AyuSettings::save();
+}
+
+} // namespace AyuModSettings

@@ -3,6 +3,7 @@
 #include "ayu/ayu_settings.h"
 #include "ayu/features/scheduled_read/scheduled_read.h"
 #include "ayu/ui/settings/settings_main.h"
+#include "ayu/ui/settings/settings_mod.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "boxes/abstract_box.h"
 #include "data/data_chat_filters.h"
@@ -513,7 +514,7 @@ void BuildContent(SectionBuilder &builder) {
 
 const auto kMeta = BuildHelper({
 	.id = AyuScheduledRead::Id(),
-	.parentId = AyuMain::Id(),
+	.parentId = AyuMod::Id(),
 	.title = &tr::ayu_CategoryScheduledRead,
 	.icon = &st::menuIconSchedule,
 }, [](SectionBuilder &builder) {

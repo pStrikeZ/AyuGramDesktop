@@ -6,6 +6,8 @@
 // Copyright @Radolyn, 2026
 #include "ayu/ayu_url_handlers.h"
 
+#include "ayu/ayu_mod_settings.h"
+
 #include "ayu/ui/settings/settings_main.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "base/qthelp_url.h"
@@ -206,6 +208,9 @@ bool TryHandleSpotify(const QString &url) {
 }
 
 QString RewriteTwitterToFixupx(const QString &url) {
+	if (!AyuModSettings::TwitterFixupxIv()) {
+		return QString();
+	}
 	const auto parsed = QUrl::fromUserInput(url);
 	if (!parsed.isValid() || !IsWebUrl(parsed)) {
 		return QString();

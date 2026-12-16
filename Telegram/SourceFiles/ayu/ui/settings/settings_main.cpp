@@ -10,11 +10,10 @@
 #include "ayu/ui/settings/settings_appearance.h"
 #include "ayu/ui/settings/settings_ayu.h"
 #include "ayu/ui/settings/settings_chats.h"
-#include "ayu/ui/settings/settings_comment_relay.h"
 #include "ayu/ui/settings/settings_filters.h"
 #include "ayu/ui/settings/settings_general.h"
+#include "ayu/ui/settings/settings_mod.h"
 #include "ayu/ui/settings/settings_other.h"
-#include "ayu/ui/settings/settings_scheduled_read.h"
 #include "ayu/ui/ayu_logo.h"
 #include "ayu/ayu_settings.h"
 #include "core/version.h"
@@ -135,14 +134,9 @@ void BuildCategories(SectionBuilder &builder) {
 		.icon = { &st::menuIconFave },
 	});
 	builder.addSectionButton({
-		.title = tr::ayu_CategoryCommentRelay(),
-		.targetSection = AyuCommentRelay::Id(),
-		.icon = { &st::menuIconChatBubble },
-	});
-	builder.addSectionButton({
-		.title = tr::ayu_CategoryScheduledRead(),
-		.targetSection = AyuScheduledRead::Id(),
-		.icon = { &st::menuIconSchedule },
+		.title = tr::ayu_CategoryMod(),
+		.targetSection = AyuMod::Id(),
+		.icon = { &st::menuIconExperimental },
 	});
 }
 
