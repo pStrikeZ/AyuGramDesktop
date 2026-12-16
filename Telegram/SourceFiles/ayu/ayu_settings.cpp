@@ -57,6 +57,8 @@ template <typename Type>
 }
 
 std::set<uint64> gUnreadIndicatorsDisabled;
+std::set<uint64> gArchiveUnreadIndicatorsDisabled;
+rpl::event_stream<> gArchiveUnreadIndicatorsUpdates;
 
 [[nodiscard]] json ReadSettingsJson() {
 	auto file = QFile(SettingsPath());
@@ -1258,6 +1260,7 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"singleCornerRadius", s._singleCornerRadius.current()},
 		{"streamerMode", s._streamerMode.current()},
 		{"unreadIndicatorsDisabled", gUnreadIndicatorsDisabled},
+		{"archiveUnreadIndicatorsDisabled", gArchiveUnreadIndicatorsDisabled},
 		{"messageShotSettings", s._messageShotSettings}
 	};
 }
@@ -1376,6 +1379,7 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._singleCornerRadius = ValueOr(j, "singleCornerRadius", defaults._singleCornerRadius.current());
 	s._streamerMode = ValueOr(j, "streamerMode", defaults._streamerMode.current());
 	gUnreadIndicatorsDisabled = ValueOr(j, "unreadIndicatorsDisabled", std::set<uint64>{});
+	gArchiveUnreadIndicatorsDisabled = ValueOr(j, "archiveUnreadIndicatorsDisabled", std::set<uint64>{});
 
 	const auto messageShotSettings = j.find("messageShotSettings");
 	if (messageShotSettings != j.end() && messageShotSettings->is_object()) {
@@ -1396,6 +1400,24 @@ void SetDisabled(uint64 userId, bool disabled) {
 	if (changed) {
 		AyuSettings::save();
 	}
+}
+
+bool IsArchiveDisabled(uint64 userId) {
+	return gArchiveUnreadIndicatorsDisabled.contains(userId);
+}
+
+void SetArchiveDisabled(uint64 userId, bool disabled) {
+	const auto changed = disabled
+		? gArchiveUnreadIndicatorsDisabled.insert(userId).second
+		: (gArchiveUnreadIndicatorsDisabled.erase(userId) > 0);
+	if (changed) {
+		AyuSettings::save();
+		gArchiveUnreadIndicatorsUpdates.fire({});
+	}
+}
+
+rpl::producer<> ArchiveUpdates() {
+	return gArchiveUnreadIndicatorsUpdates.events();
 }
 
 } // namespace AyuUnreadIndicators

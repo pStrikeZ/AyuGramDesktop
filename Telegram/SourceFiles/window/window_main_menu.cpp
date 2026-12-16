@@ -88,6 +88,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/ayu_unread_indicators.h"
 #include "ayu/ui/settings/settings_main.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "boxes/abstract_box.h"
@@ -587,13 +588,24 @@ void MainMenu::setupArchive() {
 		_contextMenu = base::make_unique_q<Ui::PopupMenu>(
 			this,
 			st::popupMenuExpandedSeparator);
+		const auto addAction = Ui::Menu::CreateAddActionCallback(_contextMenu);
 		Window::FillDialogsEntryMenu(
 			_controller,
 			Dialogs::EntryState{
 				.key = folder(),
 				.section = Dialogs::EntryState::Section::ContextMenu,
 			},
-			Ui::Menu::CreateAddActionCallback(_contextMenu));
+			addAction);
+		const auto uid = _controller->session().userId().bare;
+		const auto archiveDisabled = AyuUnreadIndicators::IsArchiveDisabled(uid);
+		addAction(
+			archiveDisabled
+				? tr::ayu_EnableUnreadIndicators(tr::now)
+				: tr::ayu_DisableUnreadIndicators(tr::now),
+			[=] {
+				AyuUnreadIndicators::SetArchiveDisabled(uid, !archiveDisabled);
+			},
+			archiveDisabled ? &st::menuIconUnmute : &st::menuIconMute);
 		_contextMenu->popup(QCursor::pos());
 	}, button->lifetime());
 
@@ -606,11 +618,18 @@ void MainMenu::setupArchive() {
 		}) | rpl::take(1);
 
 	using namespace Settings;
-	Badge::AddUnread(button, rpl::single(rpl::empty) | rpl::then(std::move(
-		folderValue
-	) | rpl::map([=](not_null<Data::Folder*> folder) {
-		return folder->owner().chatsList(folder)->unreadStateChanges();
-	}) | rpl::flatten_latest() | rpl::to_empty) | rpl::map([=] {
+	Badge::AddUnread(button, rpl::single(rpl::empty) | rpl::then(rpl::merge(
+		std::move(
+			folderValue
+		) | rpl::map([=](not_null<Data::Folder*> folder) {
+			return folder->owner().chatsList(folder)->unreadStateChanges();
+		}) | rpl::flatten_latest() | rpl::to_empty,
+		AyuUnreadIndicators::ArchiveUpdates()
+	)) | rpl::map([=] {
+		if (AyuUnreadIndicators::IsArchiveDisabled(
+				controller->session().userId().bare)) {
+			return Badge::UnreadBadge{ 0, true };
+		}
 		const auto loaded = folder();
 		const auto state = loaded
 			? loaded->chatListBadgesState()
