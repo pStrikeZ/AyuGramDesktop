@@ -70,7 +70,7 @@ apply_patch_if_needed() {
 apply_patch_if_needed /work/tdesktop/Telegram/lib_webview "${PATCHES_DIR}/lib_webview_clang_cl.patch"
 apply_patch_if_needed /work/tdesktop/Telegram/lib_ui "${PATCHES_DIR}/lib_ui_clang_cl.patch"
 
-EXTRA_CXX_FLAGS="/FI/work/tdesktop/Telegram/build/docker/win_cross/clang_cl_compat.h -Wno-c++11-narrowing -Wno-clang-cl-pch -Wno-deprecated-this-capture"
+EXTRA_CXX_FLAGS="/FI/work/tdesktop/Telegram/build/docker/win_cross/clang_cl_compat.h -Wno-c++11-narrowing -Wno-clang-cl-pch -Wno-deprecated-this-capture -Wno-missing-field-initializers -Wno-missing-designated-field-initializers"
 EXTRA_C_FLAGS=""
 LTO_CMAKE_FLAG="OFF"
 if [ "$ENABLE_LTO" -eq 1 ]; then
