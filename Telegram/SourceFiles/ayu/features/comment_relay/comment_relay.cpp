@@ -62,6 +62,7 @@ struct State {
 	QSet<uint64> knownDisc;
 	std::map<uint64, OriginInfo> origins;
 	std::map<uint64, InflightEntry> inflight;
+	QSet<QPair<uint64, int64>> relayedMsgs;
 	rpl::event_stream<> updates;
 };
 
@@ -129,6 +130,9 @@ void LoadConfigLocked(State &st, bool force) {
 	c.altUserId = static_cast<uint64>(obj.value(u"alt_user_id"_q).toVariant().toULongLong());
 	c.autoComments = obj.value(u"auto_comments"_q).toBool(true);
 	c.skipAdminGroups = obj.value(u"skip_admin_groups"_q).toBool(true);
+	if (obj.contains(u"relay_mark"_q)) {
+		c.relayMark = obj.value(u"relay_mark"_q).toString();
+	}
 	for (const auto &v : obj.value(u"groups"_q).toArray()) {
 		const auto id = static_cast<uint64>(v.toVariant().toULongLong());
 		if (id) {
@@ -155,6 +159,7 @@ void SaveConfigLocked(State &st) {
 	obj.insert(u"alt_user_id"_q, QJsonValue::fromVariant(qulonglong(st.cfg.altUserId)));
 	obj.insert(u"auto_comments"_q, st.cfg.autoComments);
 	obj.insert(u"skip_admin_groups"_q, st.cfg.skipAdminGroups);
+	obj.insert(u"relay_mark"_q, st.cfg.relayMark);
 	QJsonArray groups;
 	for (const auto id : st.cfg.groups) {
 		groups.push_back(QJsonValue::fromVariant(qulonglong(id)));
@@ -668,6 +673,7 @@ MessageFlags RewriteFlags(
 
 PeerId RewriteFrom(
 		not_null<History*> history,
+		MsgId id,
 		PeerId rawFrom) {
 	const auto cfg = GetConfig();
 	if (!cfg.enabled || !cfg.mainUserId || !cfg.altUserId || cfg.mainUserId == cfg.altUserId) {
@@ -682,7 +688,18 @@ PeerId RewriteFrom(
 	if (!IsTargetChannel(history->peer->asChannel())) {
 		return rawFrom;
 	}
+	{
+		auto &st = GetState();
+		std::lock_guard<std::mutex> lock(st.mutex);
+		st.relayedMsgs.insert({ history->peer->id.value, id.bare });
+	}
 	return peerFromUser(UserId(cfg.mainUserId));
+}
+
+bool IsRelayed(not_null<const HistoryItem*> item) {
+	auto &st = GetState();
+	std::lock_guard<std::mutex> lock(st.mutex);
+	return st.relayedMsgs.contains({ item->history()->peer->id.value, item->id.bare });
 }
 
 bool TryRelayMessage(Api::MessageToSend &message) {

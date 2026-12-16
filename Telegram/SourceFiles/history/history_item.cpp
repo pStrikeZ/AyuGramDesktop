@@ -596,6 +596,7 @@ HistoryItem::HistoryItem(
 		FlagsFromMTP(id, data.vflags().v, localFlags)),
 	.from = CommentRelay::RewriteFrom(
 		history,
+		id,
 		data.vfrom_id() ? peerFromMTP(*data.vfrom_id()) : PeerId(0)),
 	.date = data.vdate().v,
 	.scheduleRepeatPeriod = data.vschedule_repeat_period().value_or_empty(),

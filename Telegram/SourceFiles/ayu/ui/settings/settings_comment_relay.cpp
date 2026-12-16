@@ -1,6 +1,7 @@
 #include "ayu/ui/settings/settings_comment_relay.h"
 
 #include "ayu/features/comment_relay/comment_relay.h"
+#include "ayu/ui/boxes/edit_mark_box.h"
 #include "ayu/ui/settings/settings_main.h"
 #include "boxes/abstract_box.h"
 #include "core/application.h"
@@ -161,8 +162,36 @@ void BuildContent(SectionBuilder &builder) {
 	builder.addDivider();
 	builder.addSkip();
 
-	builder.addSubsectionTitle(rpl::single(u"状态与日志"_q));
 	const auto controller = builder.controller();
+	builder.addSubsectionTitle(rpl::single(u"代发标识"_q));
+	auto markLabel = rpl::single(rpl::empty)
+		| rpl::then(CommentRelay::ConfigUpdates())
+		| rpl::map([] {
+			const auto mark = CommentRelay::GetConfig().relayMark;
+			return mark.isEmpty() ? u"已隐藏"_q : mark;
+		});
+	builder.addButton({
+		.id = u"ayu/relay_mark"_q,
+		.title = rpl::single(u"代发消息标识文本"_q),
+		.label = std::move(markLabel),
+		.onClick = [=] {
+			controller->show(Box<EditMarkBox>(
+				rpl::single(u"代发消息标识文本（留空则隐藏）"_q),
+				CommentRelay::GetConfig().relayMark,
+				u"↪"_q,
+				[](const QString &value) {
+					auto cfg = CommentRelay::GetConfig();
+					cfg.relayMark = value;
+					CommentRelay::SetConfig(cfg);
+				}));
+		},
+	});
+
+	builder.addSkip();
+	builder.addDivider();
+	builder.addSkip();
+
+	builder.addSubsectionTitle(rpl::single(u"状态与日志"_q));
 	builder.addButton({
 		.id = u"ayu/relay_logs"_q,
 		.title = rpl::single(u"查看最近简化日志"_q),

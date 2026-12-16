@@ -19,6 +19,7 @@ struct Config {
 	uint64 altUserId = 0;
 	bool autoComments = true;
 	bool skipAdminGroups = true;
+	QString relayMark = u"↪"_q;
 	QVector<uint64> groups;
 	QVector<uint64> excludeGroups;
 };
@@ -40,7 +41,9 @@ void SetConfig(const Config &cfg);
 	MessageFlags flags);
 [[nodiscard]] PeerId RewriteFrom(
 	not_null<History*> history,
+	MsgId id,
 	PeerId rawFrom);
+[[nodiscard]] bool IsRelayed(not_null<const HistoryItem*> item);
 
 // Outbound text/reply relay (called from ApiWrap::sendMessage).
 // Returns true if the message was intercepted (handled or refused with toast).

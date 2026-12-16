@@ -39,6 +39,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/features/comment_relay/comment_relay.h"
 #include "ayu/features/message_shot/message_shot.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "styles/style_ayu_icons.h"
@@ -549,10 +550,18 @@ void BottomInfo::layoutDateText() {
 		&& (_data.flags & Data::Flag::EditedPrimary)
 		&& !(_data.flags & Data::Flag::ForwardedDate);
 
+	const auto relayMarkText = (_data.flags & Data::Flag::AyuRelayed)
+		? CommentRelay::GetConfig().relayMark
+		: QString();
+	const auto relayedPrefix = !relayMarkText.isEmpty()
+		? (relayMarkText + ' ')
+		: QString();
+
 	if (!settings.replaceBottomInfoWithIcons()) {
-		const auto deleted = (_data.flags & Data::Flag::AyuDeleted)
-			? (settings.deletedMark() + ' ')
-			: QString();
+		const auto deleted = relayedPrefix
+			+ ((_data.flags & Data::Flag::AyuDeleted)
+				? (settings.deletedMark() + ' ')
+				: QString());
 		const auto edited = editedPrimary
 			? QString()
 			: updated
@@ -679,6 +688,9 @@ void BottomInfo::layoutDateText() {
 
 		auto full = tr::marked();
 		if (!(_data.flags & Data::Flag::Sponsored)) {
+			if (!relayedPrefix.isEmpty()) {
+				full.append(relayedPrefix);
+			}
 			full.append(burnt).append(deleted);
 			if (_data.flags & Data::Flag::Imported) {
 				full.append(date).append(' ').append(tr::lng_imported(tr::now));
@@ -943,6 +955,9 @@ BottomInfo::Data BottomInfoDataFromMessage(not_null<Message*> message) {
 	}
 	if (item->isBurnt()) {
 		result.flags |= Flag::AyuBurnt;
+	}
+	if (CommentRelay::IsRelayed(item)) {
+		result.flags |= Flag::AyuRelayed;
 	}
 	if (!forwarded) {
 		return result;
