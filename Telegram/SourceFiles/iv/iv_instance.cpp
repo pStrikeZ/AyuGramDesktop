@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_news_feed.h"
 #include "apiwrap.h"
+#include "base/call_delayed.h"
 #include "base/platform/base_platform_info.h"
 #include "base/unixtime.h"
 #include "boxes/share_box.h"
@@ -1182,16 +1183,45 @@ void Instance::openWithIvPreferred(
 	};
 	_ivRequestSession = session;
 	_ivRequestUri = uri;
-	auto &requested = _fullRequested[session][url];
-	requested.lastRequestedAt = crl::now();
-	_ivRequestId = session->api().request(MTPmessages_GetWebPage(
-		MTP_string(url),
-		MTP_int(requested.hash)
-	)).done([=](const MTPmessages_WebPage &result) {
-		finish(processReceivedPage(session, url, result).page);
-	}).fail([=] {
-		finish(nullptr);
-	}).send();
+	const auto sendAttempt = std::make_shared<Fn<void(int)>>();
+	*sendAttempt = [=](int attempt) {
+		if (_ivRequestSession != session.get() || _ivRequestUri != uri) {
+			return;
+		}
+		auto &requested = _fullRequested[session][url];
+		requested.lastRequestedAt = crl::now();
+		_ivRequestId = session->api().request(MTPmessages_GetWebPage(
+			MTP_string(url),
+			MTP_int(attempt == 0 ? requested.hash : 0)
+		)).done([=](const MTPmessages_WebPage &result) {
+			const auto type = result.data().vwebpage().type();
+			const auto page = processReceivedPage(session, url, result).page;
+			const auto pending = (type == mtpc_webPagePending)
+				|| (page && page->pendingTill);
+			const auto empty = (type == mtpc_webPageEmpty);
+			if (attempt == 0 && empty) {
+				session->api().request(MTPmessages_GetWebPagePreview(
+					MTP_flags(0),
+					MTP_string(url),
+					MTPVector<MTPMessageEntity>()
+				)).send();
+			}
+			if ((pending || (empty && attempt < 2)) && attempt < 4) {
+				_ivRequestId = 0;
+				base::call_delayed(1200, session, [=] {
+					if (_ivRequestSession == session.get()
+						&& _ivRequestUri == uri) {
+						(*sendAttempt)(attempt + 1);
+					}
+				});
+				return;
+			}
+			finish(page);
+		}).fail([=] {
+			finish(nullptr);
+		}).send();
+	};
+	(*sendAttempt)(0);
 }
 
 void Instance::showTonSite(
