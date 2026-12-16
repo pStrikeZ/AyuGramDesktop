@@ -6,7 +6,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../../../.." && pwd)"
 IMAGE_NAME="${WIN_CROSS_IMAGE:-ayugram-win-cross:latest}"
 CACHE_DIR="${WIN_CROSS_CACHE_DIR:-${REPO_ROOT}/out/win-cross-cache}"
 
-mkdir -p "${CACHE_DIR}"
+mkdir -p "${CACHE_DIR}/libs"
 
 if [ "${1:-}" = "--build-image" ]; then
     shift
