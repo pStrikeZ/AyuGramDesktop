@@ -76,6 +76,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QBuffer>
 
 // AyuGram includes
+#include "ayu/ayu_unread_indicators.h"
 #include "ayu/ui/ayu_userpic.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "styles/style_info.h"
@@ -960,6 +961,18 @@ void SetupAccountsWrap(
 				window->uiShow(),
 				addAction);
 		}
+
+		const auto uid = session->userId().bare;
+		const auto indicatorsDisabled = AyuUnreadIndicators::IsDisabled(uid);
+		addAction(
+			indicatorsDisabled
+				? tr::ayu_EnableUnreadIndicators(tr::now)
+				: tr::ayu_DisableUnreadIndicators(tr::now),
+			crl::guard(session, [=] {
+				AyuUnreadIndicators::SetDisabled(uid, !indicatorsDisabled);
+				session->data().notifyUnreadBadgeChanged();
+			}),
+			indicatorsDisabled ? &st::menuIconUnmute : &st::menuIconMute);
 
 		if (!isActive) {
 			auto logoutCallback = crl::guard(session, [=] {

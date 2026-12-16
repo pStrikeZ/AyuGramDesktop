@@ -106,6 +106,7 @@ namespace Test {
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/ayu_unread_indicators.h"
 #include "ayu/data/messages_storage.h"
 #include "ayu/features/filters/filters_controller.h"
 #include "ayu/utils/telegram_helpers.h"
@@ -3747,10 +3748,16 @@ HistoryItem *Session::addNewMessage(
 }
 
 int Session::unreadBadge() const {
+	if (AyuUnreadIndicators::IsDisabled(_session->userId().bare)) {
+		return 0;
+	}
 	return computeUnreadBadge(_chatsList.unreadState());
 }
 
 int Session::unreadWithMentionsBadge() const {
+	if (AyuUnreadIndicators::IsDisabled(_session->userId().bare)) {
+		return 0;
+	}
 	auto state = _chatsList.unreadState();
 	if (state.mentions) {
 		state.messages -= state.mentions;
@@ -3759,15 +3766,24 @@ int Session::unreadWithMentionsBadge() const {
 }
 
 bool Session::unreadBadgeMuted() const {
+	if (AyuUnreadIndicators::IsDisabled(_session->userId().bare)) {
+		return true;
+	}
 	return computeUnreadBadgeMuted(_chatsList.unreadState());
 }
 
 bool Session::unreadWithMentionsBadgeMuted() const {
+	if (AyuUnreadIndicators::IsDisabled(_session->userId().bare)) {
+		return true;
+	}
 	const auto state = _chatsList.unreadState();
 	return !state.mentions && computeUnreadBadgeMuted(state);
 }
 
 int Session::unreadBadgeIgnoreOne(Dialogs::Key key) const {
+	if (AyuUnreadIndicators::IsDisabled(_session->userId().bare)) {
+		return 0;
+	}
 	const auto remove = (key && key.entry()->inChatList())
 		? key.entry()->chatListUnreadState()
 		: Dialogs::UnreadState();
@@ -3775,6 +3791,9 @@ int Session::unreadBadgeIgnoreOne(Dialogs::Key key) const {
 }
 
 bool Session::unreadBadgeMutedIgnoreOne(Dialogs::Key key) const {
+	if (AyuUnreadIndicators::IsDisabled(_session->userId().bare)) {
+		return true;
+	}
 	if (!Core::App().settings().includeMutedCounter()) {
 		return false;
 	}
