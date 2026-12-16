@@ -147,6 +147,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/features/comment_relay/comment_relay.h"
 #include "ayu/features/forward/ayu_forward.h"
 #include "data/data_ai_compose_tones.h"
 
@@ -1556,13 +1557,25 @@ void ComposeControls::setHistory(SetHistoryArgs &&args) {
 	updateFieldPlaceholder();
 	updateAttachBotsMenu();
 
+	_sendAsLifetime.destroy();
 	_sendAs = nullptr;
+	_sendAsTargetPeer = nullptr;
 	_silent = nullptr;
 	if (!_history) {
 		return;
 	}
 	const auto peer = _history->peer;
 	initSendAsButton(peer, args.videoStream);
+	CommentRelay::ConfigUpdates(
+	) | rpl::on_next([=, videoStream = args.videoStream] {
+		updateFieldPlaceholder();
+		if (_history) {
+			initSendAsButton(_history->peer, videoStream);
+			updateControlsVisibility();
+			updateControlsGeometry(_wrap->size());
+			orderControls();
+		}
+	}, _historyLifetime);
 	if (peer->isChat() && peer->asChat()->noParticipantInfo()) {
 		session().api().requestFullPeer(peer);
 	} else if (const auto channel = peer->asMegagroup()) {
@@ -1724,9 +1737,10 @@ void ComposeControls::setCurrentDialogsEntryState(
 }
 
 PeerData *ComposeControls::sendAsPeer() const {
-	return (_sendAs && _history)
-		? session().sendAsPeers().resolveChosen(_history->peer).get()
-		: nullptr;
+	if (!_sendAs || !_history || _sendAsTargetPeer != _history->peer.get()) {
+		return nullptr;
+	}
+	return session().sendAsPeers().resolveChosen(_history->peer).get();
 }
 
 void ComposeControls::move(int x, int y) {
@@ -3544,6 +3558,10 @@ void ComposeControls::updateFieldPlaceholder() {
 				return session().data().notifySettings().silentPosts(channel)
 					? tr::lng_broadcast_silent_ph()
 					: tr::lng_broadcast_ph();
+			} else if (CommentRelay::ShouldBypassJoinToSend(
+					channel,
+					_topicRootId ? _topicRootId : topicRootId)) {
+				return tr::ayu_CommentRelayPlaceholder();
 			} else if (channel->adminRights() & ChatAdminRight::Anonymous) {
 				return tr::lng_send_anonymous_ph();
 			} else {
@@ -4338,14 +4356,42 @@ void ComposeControls::initSendAsButton(
 	using namespace rpl::mappers;
 	using namespace Main;
 
+	_sendAsLifetime.destroy();
+
+	const auto channel = !videoStream ? peer->asChannel() : nullptr;
+	const auto isRelay = channel
+		&& CommentRelay::ShouldBypassJoinToSend(channel, _topicRootId);
+	auto targetPeer = peer.get();
+	if (isRelay) {
+		targetPeer = CommentRelay::ResolveAltChannelForUi(
+			channel,
+			_topicRootId,
+			crl::guard(_wrap.get(), [=] {
+				if (_history && _history->peer == peer) {
+					initSendAsButton(peer, videoStream);
+					updateControlsVisibility();
+					updateControlsGeometry(_wrap->size());
+					orderControls();
+				}
+			}));
+		if (!targetPeer) {
+			if (updateSendAsButton(videoStream)) {
+				updateControlsVisibility();
+				updateControlsGeometry(_wrap->size());
+				orderControls();
+			}
+			return;
+		}
+	}
+
 	// SendAsPeers::shouldChoose checks Data::CanSendAnything(PeerData*).
 	const auto key = SendAsKey{
-		peer,
+		targetPeer,
 		videoStream ? SendAsType::VideoStream : SendAsType::Message,
 	};
 	rpl::combine(
 		rpl::single(key) | rpl::then(
-			session().sendAsPeers().updated() | rpl::filter(_1 == key)
+			targetPeer->session().sendAsPeers().updated() | rpl::filter(_1 == key)
 		),
 		(videoStream
 			? rpl::single(true)
@@ -4356,7 +4402,7 @@ void ComposeControls::initSendAsButton(
 			updateControlsGeometry(_wrap->size());
 			orderControls();
 		}
-	}, _historyLifetime);
+	}, _sendAsLifetime);
 
 	updateSendAsButton(videoStream);
 }
@@ -5894,28 +5940,42 @@ bool ComposeControls::updateSendAsButton(
 	const auto type = videoStream
 		? Main::SendAsType::VideoStream
 		: Main::SendAsType::Message;
+	const auto channel = (!videoStream && peer) ? peer->asChannel() : nullptr;
+	const auto isRelay = channel
+		&& CommentRelay::ShouldBypassJoinToSend(channel, _topicRootId);
+	const auto targetPeer = isRelay
+		? static_cast<PeerData*>(
+			CommentRelay::ResolveAltChannelForUi(channel, _topicRootId))
+		: peer;
 	if (!_features.sendAs
-		|| !peer
+		|| !targetPeer
 		|| isEditingMessage()
-		|| !session().sendAsPeers().shouldChoose({ peer, type })) {
+		|| !targetPeer->session().sendAsPeers().shouldChoose(
+			{ targetPeer, type })) {
 		if (!_sendAs) {
 			return false;
 		}
 		_videoStreamAdmin = false;
 		_sendAs = nullptr;
+		_sendAsTargetPeer = nullptr;
 		return true;
-	} else if (_sendAs) {
+	} else if (_sendAs && _sendAsTargetPeer == targetPeer) {
 		return false;
 	}
 	const auto &st = _st.chooseSendAs;
 	_sendAs = std::make_unique<Ui::SendAsButton>(_wrap.get(), st.button);
+	_sendAsTargetPeer = targetPeer;
 	if (videoStream) {
 		Ui::SetupSendAsButton(_sendAs.get(), st, videoStream, _show);
 		_videoStreamAdmin = videoStream->creator();
 		initEditStarsButton();
 		updateControlsGeometry(_wrap->size());
 	} else {
-		Ui::SetupSendAsButton(_sendAs.get(), st, rpl::single(peer), _show);
+		Ui::SetupSendAsButton(
+			_sendAs.get(),
+			st,
+			rpl::single(targetPeer),
+			_show);
 		_videoStreamAdmin = false;
 	}
 	return true;

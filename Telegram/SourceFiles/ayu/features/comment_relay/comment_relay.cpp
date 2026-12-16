@@ -21,6 +21,7 @@
 #include "main/main_account.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
+#include "main/session/send_as_peers.h"
 #include "storage/localimageloader.h"
 #include "storage/storage_media_prepare.h"
 #include "styles/style_boxes.h"
@@ -554,7 +555,10 @@ Api::SendAction MakeAltAction(
 	const auto altHistory = altSession->data().history(altChannel);
 	Api::SendAction altAction(altHistory);
 	altAction.options = origOptions;
-	altAction.options.sendAs = nullptr;
+	altAction.options.sendAs = altSession->sendAsPeers().shouldChoose(
+		{ altChannel, Main::SendAsType::Message })
+		? altSession->sendAsPeers().resolveChosen(altChannel).get()
+		: nullptr;
 	altAction.clearDraft = false;
 	altAction.replyTo = origReplyTo;
 	altAction.replyTo.quote = TextWithEntities();
@@ -773,6 +777,48 @@ bool ShouldBypassJoinToSend(ChannelData *channel, MsgId topicRootId) {
 		return false;
 	}
 	return IsTargetChannel(channel, topicRootId);
+}
+
+ChannelData *ResolveAltChannelForUi(
+		ChannelData *mainChannel,
+		MsgId topicRootId,
+		Fn<void()> onResolved) {
+	if (!ShouldBypassJoinToSend(mainChannel, topicRootId)) {
+		return nullptr;
+	}
+	const auto cfg = GetConfig();
+	const auto altSession = getSession(static_cast<ID>(cfg.altUserId));
+	if (!altSession) {
+		return nullptr;
+	}
+	const auto discId = peerToChannel(mainChannel->id);
+	const auto altChannel = altSession->data().channelLoaded(discId);
+	if (altChannel && CheckAltChannel(altChannel, false) == AltChatState::Ok) {
+		return altChannel;
+	}
+	if (!onResolved) {
+		return nullptr;
+	}
+	const auto origin = ExtractOrigin(mainChannel, topicRootId);
+	const auto altHasOrig = origin.origChannel.bare
+		&& (CheckAltChannel(
+			altSession->data().channelLoaded(origin.origChannel),
+			false) == AltChatState::Ok);
+	if (origin.discUsername.isEmpty()
+		&& origin.origUsername.isEmpty()
+		&& !altHasOrig) {
+		return nullptr;
+	}
+	ResolveAltChannel(
+		altSession,
+		discId,
+		origin,
+		[cb = std::move(onResolved)](bool ok, const QString &) {
+			if (ok && cb) {
+				cb();
+			}
+		});
+	return nullptr;
 }
 
 MessageFlags RewriteFlags(

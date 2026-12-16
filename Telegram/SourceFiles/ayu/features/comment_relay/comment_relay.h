@@ -51,6 +51,10 @@ void SetConfig(const Config &cfg);
 [[nodiscard]] bool ShouldBypassJoinToSend(
 	ChannelData *channel,
 	MsgId topicRootId = 0);
+[[nodiscard]] ChannelData *ResolveAltChannelForUi(
+	ChannelData *mainChannel,
+	MsgId topicRootId = 0,
+	Fn<void()> onResolved = nullptr);
 
 // Inbound rewrite (called from HistoryItem constructor).
 [[nodiscard]] MessageFlags RewriteFlags(

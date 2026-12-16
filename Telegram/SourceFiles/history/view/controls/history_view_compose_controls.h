@@ -604,6 +604,8 @@ private:
 	std::unique_ptr<BotMenuButton> _botMenu;
 	PeerId _botMenuPeer = 0;
 	std::unique_ptr<Ui::SendAsButton> _sendAs;
+	PeerData *_sendAsTargetPeer = nullptr;
+	rpl::lifetime _sendAsLifetime;
 	rpl::variable<bool> _videoStreamAdmin;
 	std::unique_ptr<Ui::SilentToggle> _silent;
 	std::unique_ptr<Controls::TTLButton> _ttlInfo;
