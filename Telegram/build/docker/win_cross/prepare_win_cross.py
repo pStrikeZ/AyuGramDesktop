@@ -592,6 +592,10 @@ def stage_libvpx(ctx: CrossCtx):
     out_dir = ctx.local_dir / 'lib' / ctx.win_arch_dir
     out_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(ctx.local_dir / 'lib' / 'libvpx.a', out_dir / 'vpxmt.lib')
+    shutil.copy2(ctx.local_dir / 'lib' / 'libvpx.a', ctx.local_dir / 'lib' / 'vpx.lib')
+    vpx_pc = ctx.local_dir / 'lib' / 'pkgconfig' / 'vpx.pc'
+    if vpx_pc.exists():
+        vpx_pc.write_text(vpx_pc.read_text(encoding='utf-8').replace(' -lm', ''), encoding='utf-8')
 
 
 def stage_ffmpeg(ctx: CrossCtx):
@@ -632,11 +636,11 @@ def stage_ffmpeg(ctx: CrossCtx):
         '--enable-libvpx',
         '--enable-libopenh264',
         '--enable-decoder=aac,aac_fixed,aac_latm,aasc,alac,flac,gif,h264,hevc,mp1,mp1float,mp2,mp2float,mp3,mp3adu,mp3adufloat,mp3float,mp3on4,mp3on4float,mpeg4,msmpeg4v2,msmpeg4v3,opus,pcm_alaw,pcm_f32be,pcm_f32le,pcm_f64be,pcm_f64le,pcm_lxf,pcm_mulaw,pcm_s16be,pcm_s16be_planar,pcm_s16le,pcm_s16le_planar,pcm_s24be,pcm_s24daud,pcm_s24le,pcm_s24le_planar,pcm_s32be,pcm_s32le,pcm_s32le_planar,pcm_s64be,pcm_s64le,pcm_s8,pcm_s8_planar,pcm_u16be,pcm_u16le,pcm_u24be,pcm_u24le,pcm_u32be,pcm_u32le,pcm_u8,vorbis,vp8,wavpack,wmalossless,wmapro,wmav1,wmav2,wmavoice,libdav1d,libvpx_vp8,libvpx_vp9,libopus,libopenh264',
-        '--enable-encoder=aac,libopus,libopenh264',
+        '--enable-encoder=aac,libopus,libopenh264,libvpx_vp9,pcm_s16le',
         '--enable-hwaccel=h264_d3d11va,h264_d3d11va2,h264_dxva2,hevc_d3d11va,hevc_d3d11va2,hevc_dxva2,vp9_d3d11va,vp9_d3d11va2,vp9_dxva2,av1_d3d11va,av1_d3d11va2,av1_dxva2',
         '--enable-parser=aac,aac_latm,flac,h264,hevc,mpeg4video,mpegaudio,opus,vorbis,vp8,vp9,av1',
         '--enable-demuxer=aac,flac,gif,h264,hevc,matroska,mov,mp3,ogg,wav,webm_dash_manifest',
-        '--enable-muxer=mp4,ogg,opus',
+        '--enable-muxer=mp4,ogg,opus,wav,webm',
         '--enable-filter=atempo,scale,format,aformat,aresample',
         '--enable-d3d11va',
         '--enable-dxva2',
@@ -644,6 +648,9 @@ def stage_ffmpeg(ctx: CrossCtx):
         f'--extra-cflags={extra_cflags}',
         f'--extra-ldflags={extra_ldflags}',
     ], cwd=d, env=env)
+    comp_h = (d / 'config_components.h').read_text(encoding='utf-8')
+    assert '#define CONFIG_LIBVPX_VP9_DECODER 1' in comp_h, 'FFmpeg disabled libvpx_vp9_decoder!'
+    assert '#define CONFIG_LIBVPX_VP8_DECODER 1' in comp_h, 'FFmpeg disabled libvpx_vp8_decoder!'
     run(['make', f'-j{JOBS_LIGHT}'], cwd=d, env=env)
     run(['make', 'install'], cwd=d, env=env)
     # Ensure ffmpeg/libav*/av*.lib exist (FFmpeg --toolchain=msvc names them libav*.a or av*.lib)
