@@ -51,7 +51,6 @@ tools:
 - Qt tools (`moc`, `rcc`, `qsb`, and others) in `Libraries\windows-arm64-cross-qt6\Qt-*-host`;
 - `codegen_emoji.exe`, `codegen_lang.exe`, and `codegen_style.exe` in
   `Libraries\windows-arm64-cross-qt6\host_codegen\Debug`;
-- `protoc.exe` in `Libraries\windows-arm64-cross-qt6\protobuf_host\build\Debug`;
 - the tde2e/TDLib source generators in `Libraries\windows-arm64-cross-qt6\tde2e\out\host`.
 
 Those host tools being Debug binaries is intentional. They run only while

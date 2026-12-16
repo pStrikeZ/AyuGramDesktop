@@ -44,7 +44,7 @@ if (NOT DESKTOP_APP_USE_PACKAGED AND WIN32)
 endif()
 
 include(cmake/variables.cmake)
-include(cmake/host_tools.cmake)
+include(Telegram/cmake/host_tools.cmake)
 include(cmake/nice_target_sources.cmake)
 include(cmake/target_compile_options_if_exists.cmake)
 include(cmake/target_link_frameworks.cmake)
@@ -56,7 +56,9 @@ include(cmake/validate_d3d_compiler.cmake)
 include(cmake/target_prepare_qrc.cmake)
 
 include(cmake/options.cmake)
+
 include(cmake/external/qt/package.cmake)
+desktop_app_finalize_host_qt_tools()
 
 set(desktop_app_skip_libs
     glibmm

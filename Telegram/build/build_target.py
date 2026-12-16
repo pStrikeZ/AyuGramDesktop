@@ -114,13 +114,9 @@ def _parse_public_arguments(arguments):
 
 
 def _validate_qt(target_platform, arch, qt_major):
-    if qt_major not in ['5', '6']:
-        raise BuildTargetError('--qt must be 5 or 6.')
+    if qt_major != '6':
+        raise BuildTargetError('--qt must be 6 (Qt 5 is no longer supported).')
     qt_major = int(qt_major)
-    if target_platform == 'linux' and qt_major != 6:
-        raise BuildTargetError('Linux builds currently require --qt 6.')
-    if target_platform == 'windows' and arch == 'arm64' and qt_major != 6:
-        raise BuildTargetError('windows-arm64 requires --qt 6.')
     if target_platform == 'linux' and arch == 'x86':
         raise BuildTargetError('linux-x86 is not supported by this build environment.')
     return qt_major

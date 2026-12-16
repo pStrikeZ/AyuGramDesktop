@@ -6,8 +6,7 @@ cannot silently use different Qt source revisions.
 """
 
 QT_VERSIONS = {
-    5: '5.15.19',
-    6: '6.11.1',
+    6: '6.12.0',
 }
 
 

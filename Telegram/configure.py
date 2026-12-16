@@ -73,6 +73,26 @@ if officialTarget != '':
     if arch:
         arguments.append(arch)
 elif buildTarget and buildTarget.target_platform == 'windows':
-    arguments.append('-DDESKTOP_APP_SPECIAL_TARGET=' + buildTarget.special_target)
+    cmakeArchToken = {
+        'x86': 'x86',
+        'x64': 'x64',
+        'arm64': 'arm',
+    }[buildTarget.arch]
+    arguments.append(cmakeArchToken)
+    if buildTarget.arch == 'arm64' and not any(a.startswith('-T') for a in arguments):
+        arguments.append('-T v143')
+    if buildTarget.is_windows_arm64_cross:
+        # Visual Studio's ARM64 generator does not set CMAKE_CROSSCOMPILING
+        # on an AMD64 host by itself. Set it only for an actual cross build.
+        arguments.append('-DCMAKE_SYSTEM_NAME:STRING=Windows')
+        arguments.append('-DCMAKE_SYSTEM_PROCESSOR:STRING=ARM64')
+    if not any(a.startswith('-DDESKTOP_APP_SPECIAL_TARGET=') for a in arguments):
+        arguments.append('-DDESKTOP_APP_SPECIAL_TARGET=' + buildTarget.special_target)
+    if not any(a.startswith('-DDESKTOP_APP_LIBS_LOC') for a in arguments):
+        libsRoot = os.path.realpath(os.path.join(scriptPath, '..', '..', 'Libraries', buildTarget.key))
+        arguments.append('-DDESKTOP_APP_LIBS_LOC:PATH=' + libsRoot)
+    arguments.append('-DDESKTOP_APP_BUILD_TARGET:STRING=' + buildTarget.target)
+    arguments.append('-DDESKTOP_APP_BUILD_MODE:STRING=' + buildTarget.mode)
+    arguments.append('-DDESKTOP_APP_QT_MAJOR:STRING=' + str(buildTarget.qt_major))
 
-finish(run_cmake.run(scriptName, arguments, buildTarget=buildTarget))
+finish(run_cmake.run(scriptName, arguments, buildTarget.key if buildTarget else ''))
