@@ -10069,6 +10069,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_CommentRelaySwitches" = "Relay Options";
 "ayu_CommentRelayEnable" = "Enable comment relay";
 "ayu_CommentRelayAutoComments" = "Auto-cover public channel comments (no join required)";
+"ayu_CommentRelayOnlyJoinToSend" = "Only relay when joining the group is required";
 "ayu_CommentRelaySkipAdmin" = "Skip groups where you are owner/admin";
 "ayu_CommentRelayMarkSection" = "Relay Mark";
 "ayu_CommentRelayMarkButton" = "Relayed message mark";

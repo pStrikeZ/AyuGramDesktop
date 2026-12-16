@@ -152,6 +152,7 @@ void AyuLanguage::applyBuiltinTranslations() {
 	apply("ayu_CommentRelaySwitches", "中转开关", "中轉開關");
 	apply("ayu_CommentRelayEnable", "启用评论区代发", "啟用評論區代發");
 	apply("ayu_CommentRelayAutoComments", "自动覆盖任意公开频道评论区（免入群）", "自動覆蓋任意公開頻道評論區（免入群）");
+	apply("ayu_CommentRelayOnlyJoinToSend", "仅对需入群才能评论的频道代发", "僅對需入群才能評論的頻道代發");
 	apply("ayu_CommentRelaySkipAdmin", "群主 / 管理员群自动避让", "群主 / 管理員群自動避讓");
 	apply("ayu_CommentRelayMarkSection", "代发标识", "代發標記");
 	apply("ayu_CommentRelayMarkButton", "代发消息标识文本", "代發訊息標記文字");

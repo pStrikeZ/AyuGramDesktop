@@ -151,6 +151,17 @@ void BuildContent(SectionBuilder &builder) {
 		}, cb->lifetime());
 	}
 	if (const auto cb = builder.addCheckbox({
+		.id = u"ayu/relay_only_join_to_send"_q,
+		.title = tr::ayu_CommentRelayOnlyJoinToSend(),
+		.checked = CommentRelay::GetConfig().onlyJoinToSend,
+	})) {
+		cb->checkedChanges() | rpl::on_next([](bool v) {
+			auto cfg = CommentRelay::GetConfig();
+			cfg.onlyJoinToSend = v;
+			CommentRelay::SetConfig(cfg);
+		}, cb->lifetime());
+	}
+	if (const auto cb = builder.addCheckbox({
 		.id = u"ayu/relay_skip_admin"_q,
 		.title = tr::ayu_CommentRelaySkipAdmin(),
 		.checked = CommentRelay::GetConfig().skipAdminGroups,

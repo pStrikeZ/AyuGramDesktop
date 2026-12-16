@@ -35,6 +35,7 @@ struct Config {
 	uint64 mainUserId = 0;
 	uint64 altUserId = 0;
 	bool autoComments = true;
+	bool onlyJoinToSend = true;
 	bool skipAdminGroups = true;
 	QString relayMark = u"↪"_q;
 	QVector<uint64> groups;

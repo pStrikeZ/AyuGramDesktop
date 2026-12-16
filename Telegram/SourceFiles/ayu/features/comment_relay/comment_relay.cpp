@@ -10,6 +10,7 @@
 #include "data/data_document_media.h"
 #include "data/data_histories.h"
 #include "data/data_peer.h"
+#include "data/data_peer_values.h"
 #include "data/data_photo.h"
 #include "data/data_photo_media.h"
 #include "data/data_session.h"
@@ -143,6 +144,7 @@ void LoadConfigLocked(State &st, bool force) {
 	c.mainUserId = static_cast<uint64>(obj.value(u"main_user_id"_q).toVariant().toULongLong());
 	c.altUserId = static_cast<uint64>(obj.value(u"alt_user_id"_q).toVariant().toULongLong());
 	c.autoComments = obj.value(u"auto_comments"_q).toBool(true);
+	c.onlyJoinToSend = obj.value(u"only_join_to_send"_q).toBool(true);
 	c.skipAdminGroups = obj.value(u"skip_admin_groups"_q).toBool(true);
 	if (obj.contains(u"relay_mark"_q)) {
 		c.relayMark = obj.value(u"relay_mark"_q).toString();
@@ -172,6 +174,7 @@ void SaveConfigLocked(State &st) {
 	obj.insert(u"main_user_id"_q, QJsonValue::fromVariant(qulonglong(st.cfg.mainUserId)));
 	obj.insert(u"alt_user_id"_q, QJsonValue::fromVariant(qulonglong(st.cfg.altUserId)));
 	obj.insert(u"auto_comments"_q, st.cfg.autoComments);
+	obj.insert(u"only_join_to_send"_q, st.cfg.onlyJoinToSend);
 	obj.insert(u"skip_admin_groups"_q, st.cfg.skipAdminGroups);
 	obj.insert(u"relay_mark"_q, st.cfg.relayMark);
 	QJsonArray groups;
@@ -721,6 +724,10 @@ bool IsTargetChannel(ChannelData *channel, MsgId topicRootId) {
 	}
 	if (cfg.groups.contains(bare)) {
 		return true;
+	}
+	if (cfg.onlyJoinToSend
+		&& (channel->amIn() || Data::CanSendAnything(channel))) {
+		return false;
 	}
 	if (!cfg.autoComments) {
 		return false;
