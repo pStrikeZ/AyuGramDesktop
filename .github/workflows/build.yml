@@ -167,6 +167,16 @@ jobs:
           submodules: recursive
           fetch-depth: 1
 
+      - name: Inject commit hash into version string
+        id: version
+        run: |
+          VER="$(grep -E '^AppVersionStr ' Telegram/build/version | awk '{print $2}')"
+          SHORT_SHA="$(git rev-parse --short=7 HEAD)"
+          FULL_VER="${VER}-${SHORT_SHA}"
+          sed -i -E "s/^(constexpr auto AppVersionStr = \"[^\"]+)(\";)/\1-${SHORT_SHA}\2/" Telegram/SourceFiles/core/version.h
+          grep AppVersionStr Telegram/SourceFiles/core/version.h
+          echo "full=${FULL_VER}" >> "$GITHUB_OUTPUT"
+
       - name: Login to GHCR and pull win-cross image
         uses: docker/login-action@v3
         with:
@@ -241,14 +251,15 @@ jobs:
             mkdir -p "${STAGE}/modules/x64/d3d"
             cp "${OUT_DIR}/modules/x64/d3d/d3dcompiler_47.dll" "${STAGE}/modules/x64/d3d/"
           fi
-          (cd "${STAGE}" && zip -r "../AyuGram-win-${{ matrix.arch }}.zip" .)
-          ls -lh "out/AyuGram-win-${{ matrix.arch }}.zip"
+          ARCHIVE="AyuGram-${{ steps.version.outputs.full }}-win-${{ matrix.arch }}.zip"
+          (cd "${STAGE}" && zip -r "../${ARCHIVE}" .)
+          ls -lh "out/${ARCHIVE}"
 
       - name: Upload Windows ${{ matrix.arch }} artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AyuGram-win-${{ matrix.arch }}
-          path: out/AyuGram-win-${{ matrix.arch }}.zip
+          name: AyuGram-${{ steps.version.outputs.full }}-win-${{ matrix.arch }}
+          path: out/AyuGram-${{ steps.version.outputs.full }}-win-${{ matrix.arch }}.zip
           retention-days: 14
 
   build-linux-flatpak:
@@ -272,6 +283,16 @@ jobs:
         with:
           submodules: recursive
           fetch-depth: 1
+
+      - name: Inject commit hash into version string
+        id: version
+        run: |
+          VER="$(grep -E '^AppVersionStr ' Telegram/build/version | awk '{print $2}')"
+          SHORT_SHA="$(git rev-parse --short=7 HEAD)"
+          FULL_VER="${VER}-${SHORT_SHA}"
+          sed -i -E "s/^(constexpr auto AppVersionStr = \"[^\"]+)(\";)/\1-${SHORT_SHA}\2/" Telegram/SourceFiles/core/version.h
+          grep AppVersionStr Telegram/SourceFiles/core/version.h
+          echo "full=${FULL_VER}" >> "$GITHUB_OUTPUT"
 
       - name: Install Flatpak and GNOME 50 SDK
         run: |
@@ -302,13 +323,15 @@ jobs:
             FP_ARGS+=(--no-lto)
           fi
           Telegram/build/flatpak/build_flatpak.sh "${FP_ARGS[@]}"
-          ls -lh out/flatpak/AyuGram-x86_64.flatpak
+          FP_OUT="out/flatpak/AyuGram-${{ steps.version.outputs.full }}-linux-x86_64.flatpak"
+          mv out/flatpak/AyuGram-x86_64.flatpak "${FP_OUT}"
+          ls -lh "${FP_OUT}"
 
       - name: Upload Linux x64 Flatpak artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AyuGram-linux-x86_64-flatpak
-          path: out/flatpak/AyuGram-x86_64.flatpak
+          name: AyuGram-${{ steps.version.outputs.full }}-linux-x86_64-flatpak
+          path: out/flatpak/AyuGram-${{ steps.version.outputs.full }}-linux-x86_64.flatpak
           retention-days: 14
 
   publish-release:
