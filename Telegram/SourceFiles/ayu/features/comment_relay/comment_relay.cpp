@@ -18,6 +18,7 @@
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "data/data_web_page.h"
+#include "data/stickers/data_stickers.h"
 #include "history/history.h"
 #include "history/history_item_components.h"
 #include "main/main_account.h"
@@ -1711,11 +1712,21 @@ bool TryRelayExistingDocument(
 	const auto origReplyTo = message.action.replyTo;
 	const auto origOptions = message.action.options;
 	const auto cleanedText = StripMentionNameTags(message.textWithTags);
+	const auto viewerUserId = history->session().userId().bare;
 	const auto docId = document->id;
 	const auto sticker = document->sticker();
-	const auto stickerSet = sticker ? sticker->set : StickerSetIdentifier();
+	auto stickerSet = sticker ? sticker->set : StickerSetIdentifier();
+	if (sticker && stickerSet.shortName.isEmpty() && stickerSet.id) {
+		const auto &sets = document->owner().stickers().sets();
+		if (const auto it = sets.find(stickerSet.id); it != sets.end()) {
+			if (!it->second->shortName.isEmpty()) {
+				stickerSet.shortName = it->second->shortName;
+			}
+		}
+	}
 	const auto filepath = document->filepath(true);
-	const auto mediaView = document->createMediaView();
+	const auto activeView = document->activeMediaView();
+	const auto mediaView = activeView ? activeView : document->createMediaView();
 	const auto rawBytes = mediaView ? mediaView->bytes() : QByteArray();
 	const auto isAnimation = document->isAnimation();
 	const auto filename = document->filename();
@@ -1725,7 +1736,16 @@ bool TryRelayExistingDocument(
 		topicRootId,
 		sticker ? u"发送 sticker"_q : u"发送 doc/gif"_q,
 		[=](not_null<Main::Session*> altSession, not_null<ChannelData*> altChannel) {
+			const auto altUserId = altSession->userId().bare;
+			const auto discId = peerToChannel(altChannel->id);
 			const auto sendPreparedFile = [=](const QString &path) {
+				const auto liveAlt = getSession(static_cast<ID>(altUserId));
+				const auto liveCh = liveAlt
+					? liveAlt->data().channelLoaded(discId)
+					: nullptr;
+				if (!liveAlt || !liveCh) {
+					return;
+				}
 				auto list = Storage::PrepareMediaList(
 					QStringList{ path },
 					st::sendMediaPreviewSize,
@@ -1735,28 +1755,95 @@ bool TryRelayExistingDocument(
 					return;
 				}
 				list.files.front().caption = cleanedText;
-				const auto altAction = MakeAltAction(altSession, altChannel, origReplyTo, origOptions);
-				altSession->api().sendFiles(
+				const auto altAction = MakeAltAction(liveAlt, liveCh, origReplyTo, origOptions);
+				liveAlt->api().sendFiles(
 					std::move(list),
 					isAnimation ? SendMediaType::Photo : SendMediaType::File,
 					nullptr,
 					altAction);
 			};
 
-			if (sticker && (stickerSet.id || !stickerSet.shortName.isEmpty())) {
-				const auto inputSet = !stickerSet.shortName.isEmpty()
-					? MTP_inputStickerSetShortName(MTP_string(stickerSet.shortName))
-					: MTP_inputStickerSetID(
-						MTP_long(stickerSet.id),
-						MTP_long(stickerSet.accessHash));
-				altSession->api().request(MTPmessages_GetStickerSet(
+			const auto sendViaTempOrDownload = [=] {
+				if (!filepath.isEmpty() && QFileInfo::exists(filepath)) {
+					sendPreparedFile(filepath);
+					return;
+				}
+				const auto ext = !QFileInfo(filename).suffix().isEmpty()
+					? (u"."_q + QFileInfo(filename).suffix())
+					: (isAnimation ? u".mp4"_q : (sticker ? u".webp"_q : u".bin"_q));
+				if (!rawBytes.isEmpty()) {
+					auto tmp = QTemporaryFile(QDir::tempPath() + u"/ayu_relay_XXXXXX"_q + ext);
+					tmp.setAutoRemove(false);
+					if (tmp.open()) {
+						tmp.write(rawBytes);
+						const auto tmpPath = tmp.fileName();
+						tmp.close();
+						sendPreparedFile(tmpPath);
+						return;
+					}
+				}
+				const auto liveViewer = getSession(static_cast<ID>(viewerUserId));
+				const auto liveDoc = liveViewer
+					? liveViewer->data().document(docId)
+					: nullptr;
+				if (!liveViewer || !liveDoc) {
+					Ui::Toast::Show(u"Comment Relay: 媒体不可用"_q);
+					return;
+				}
+				if (const auto livePath = liveDoc->filepath(true);
+						!livePath.isEmpty() && QFileInfo::exists(livePath)) {
+					sendPreparedFile(livePath);
+					return;
+				}
+				auto tmp = QTemporaryFile(QDir::tempPath() + u"/ayu_relay_dl_XXXXXX"_q + ext);
+				tmp.setAutoRemove(false);
+				if (!tmp.open()) {
+					Ui::Toast::Show(u"Comment Relay: 无法创建临时文件"_q);
+					return;
+				}
+				const auto tmpPath = tmp.fileName();
+				tmp.close();
+				const auto lifetime = std::make_shared<rpl::lifetime>();
+				liveViewer->downloaderTaskFinished(
+				) | rpl::on_next([=] {
+					const auto docNow = getSession(static_cast<ID>(viewerUserId))
+						? getSession(static_cast<ID>(viewerUserId))->data().document(docId)
+						: nullptr;
+					if (!docNow || !docNow->loading()) {
+						lifetime->destroy();
+						if (QFileInfo::exists(tmpPath) && QFileInfo(tmpPath).size() > 0) {
+							sendPreparedFile(tmpPath);
+						} else {
+							Ui::Toast::Show(u"Comment Relay: 媒体下载失败"_q);
+						}
+					}
+				}, *lifetime);
+				liveDoc->save(Data::FileOrigin(), tmpPath);
+			};
+
+			const auto fetchStickerOnAlt = [=](const MTPInputStickerSet &inputSet) {
+				const auto liveAlt = getSession(static_cast<ID>(altUserId));
+				const auto liveCh = liveAlt
+					? liveAlt->data().channelLoaded(discId)
+					: nullptr;
+				if (!liveAlt || !liveCh) {
+					return;
+				}
+				liveAlt->api().request(MTPmessages_GetStickerSet(
 					inputSet,
 					MTP_int(0)
 				)).done([=](const MTPmessages_StickerSet &result) {
+					const auto curAlt = getSession(static_cast<ID>(altUserId));
+					const auto curCh = curAlt
+						? curAlt->data().channelLoaded(discId)
+						: nullptr;
+					if (!curAlt || !curCh) {
+						return;
+					}
 					DocumentData *altDoc = nullptr;
 					result.match([&](const MTPDmessages_stickerSet &data) {
 						for (const auto &doc : data.vdocuments().v) {
-							const auto parsed = altSession->data().processDocument(doc);
+							const auto parsed = curAlt->data().processDocument(doc);
 							if (parsed->id == docId) {
 								altDoc = parsed;
 								break;
@@ -1765,38 +1852,50 @@ bool TryRelayExistingDocument(
 					}, [](const MTPDmessages_stickerSetNotModified &) {
 					});
 					if (!altDoc) {
-						Ui::Toast::Show(u"Comment Relay: 小号未找到该贴纸"_q);
+						sendViaTempOrDownload();
 						return;
 					}
 					Api::MessageToSend altMsg(
-						MakeAltAction(altSession, altChannel, origReplyTo, origOptions));
+						MakeAltAction(curAlt, curCh, origReplyTo, origOptions));
 					altMsg.textWithTags = cleanedText;
 					Api::SendExistingDocument(std::move(altMsg), altDoc);
-				}).fail([=](const MTP::Error &err) {
-					Ui::Toast::Show(u"Comment Relay: 拉取贴纸集失败 (%1)"_q.arg(err.type()));
+				}).fail([=](const MTP::Error &) {
+					sendViaTempOrDownload();
 				}).send();
-				return;
-			}
+			};
 
-			if (!filepath.isEmpty() && QFileInfo::exists(filepath)) {
-				sendPreparedFile(filepath);
+			if (sticker && !stickerSet.shortName.isEmpty()) {
+				fetchStickerOnAlt(MTP_inputStickerSetShortName(MTP_string(stickerSet.shortName)));
 				return;
 			}
-			if (!rawBytes.isEmpty()) {
-				const auto ext = !QFileInfo(filename).suffix().isEmpty()
-					? (u"."_q + QFileInfo(filename).suffix())
-					: (isAnimation ? u".mp4"_q : u".bin"_q);
-				auto tmp = QTemporaryFile(QDir::tempPath() + u"/ayu_relay_XXXXXX"_q + ext);
-				tmp.setAutoRemove(false);
-				if (tmp.open()) {
-					tmp.write(rawBytes);
-					const auto tmpPath = tmp.fileName();
-					tmp.close();
-					sendPreparedFile(tmpPath);
+			if (sticker && stickerSet.id) {
+				if (const auto liveViewer = getSession(static_cast<ID>(viewerUserId))) {
+					liveViewer->api().request(MTPmessages_GetStickerSet(
+						MTP_inputStickerSetID(
+							MTP_long(stickerSet.id),
+							MTP_long(stickerSet.accessHash)),
+						MTP_int(0)
+					)).done([=](const MTPmessages_StickerSet &res) {
+						QString shortName;
+						res.match([&](const MTPDmessages_stickerSet &data) {
+							shortName = qs(data.vset().data().vshort_name());
+						}, [](const MTPDmessages_stickerSetNotModified &) {
+						});
+						if (!shortName.isEmpty()) {
+							fetchStickerOnAlt(MTP_inputStickerSetShortName(MTP_string(shortName)));
+						} else {
+							fetchStickerOnAlt(MTP_inputStickerSetID(
+								MTP_long(stickerSet.id),
+								MTP_long(stickerSet.accessHash)));
+						}
+					}).fail([=](const MTP::Error &) {
+						sendViaTempOrDownload();
+					}).send();
 					return;
 				}
 			}
-			Ui::Toast::Show(u"Comment Relay: 请先等待该 GIF/媒体加载完成后再发送"_q);
+
+			sendViaTempOrDownload();
 		});
 }
 
