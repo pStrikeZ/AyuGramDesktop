@@ -1417,6 +1417,60 @@ bool ShouldShowAltName(not_null<const HistoryItem*> item) {
 	return cfg.rightAlignRelayed && cfg.showAltNameInBubble && IsRelayed(item);
 }
 
+std::optional<bool> IsRelayedMessageUnread(not_null<const HistoryItem*> item) {
+	if (!IsRelayed(item)) {
+		return std::nullopt;
+	}
+	uint64 senderUid = 0;
+	{
+		auto &st = GetState();
+		std::lock_guard<std::mutex> lock(st.mutex);
+		if (const auto it = st.relayedMsgs.find({ item->history()->peer->id.value, item->id.bare });
+				it != st.relayedMsgs.end()) {
+			senderUid = it->second;
+		}
+	}
+	if (!senderUid && item->from() && peerIsUser(item->from()->id)) {
+		senderUid = peerToUser(item->from()->id).bare;
+	}
+	if (!senderUid) {
+		return std::nullopt;
+	}
+	const auto altSession = getSession(static_cast<ID>(senderUid));
+	if (!altSession) {
+		return std::nullopt;
+	}
+	const auto altHistory = altSession->data().historyLoaded(item->history()->peer->id);
+	if (!altHistory) {
+		return std::nullopt;
+	}
+	return item->id > altHistory->outboxReadTillId();
+}
+
+void NotifyAltOutboxRead(not_null<History*> altHistory) {
+	if (!altHistory->peer->isChannel()) {
+		return;
+	}
+	const auto cfg = GetConfig();
+	if (!cfg.enabled) {
+		return;
+	}
+	const auto altUid = altHistory->session().userId().bare;
+	const auto peerId = altHistory->peer->id;
+	for (const auto &[index, account] : Core::App().domain().accounts()) {
+		if (const auto session = account->maybeSession()) {
+			if (session->userId().bare == altUid) {
+				continue;
+			}
+			if (const auto viewerHistory = session->data().historyLoaded(peerId)) {
+				session->changes().historyUpdated(
+					viewerHistory,
+					Data::HistoryUpdate::Flag::OutboxRead);
+			}
+		}
+	}
+}
+
 bool ShouldSuppressTyping(not_null<History*> history, MsgId topMsgId) {
 	return ShouldBypassJoinToSend(history->peer->asChannel(), topMsgId);
 }

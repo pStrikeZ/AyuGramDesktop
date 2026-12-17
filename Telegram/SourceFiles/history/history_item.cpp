@@ -4856,6 +4856,9 @@ bool HistoryItem::unread(not_null<Data::Thread*> thread) const {
 	}
 
 	if (isRegular()) {
+		if (const auto relayedUnread = CommentRelay::IsRelayedMessageUnread(this)) {
+			return *relayedUnread;
+		}
 		if (!thread->isServerSideUnread(this)) {
 			return false;
 		}

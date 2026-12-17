@@ -5748,6 +5748,9 @@ bool ChatWidget::listElementHideReply(not_null<const Element*> view) {
 
 bool ChatWidget::listElementShownUnread(not_null<const Element*> view) {
 	const auto item = view->data();
+	if (const auto relayedUnread = CommentRelay::IsRelayedMessageUnread(item)) {
+		return *relayedUnread;
+	}
 	return _replies
 		? _replies->isServerSideUnread(item)
 		: _sublist

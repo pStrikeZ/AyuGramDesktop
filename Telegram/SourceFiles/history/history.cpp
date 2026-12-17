@@ -90,6 +90,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // AyuGram includes
 #include "ayu/ayu_settings.h"
 #include "ayu/ayu_state.h"
+#include "ayu/features/comment_relay/comment_relay.h"
 
 
 namespace {
@@ -2351,6 +2352,7 @@ void History::outboxRead(MsgId upTo) {
 	}
 	updateChatListEntry();
 	session().changes().historyUpdated(this, UpdateFlag::OutboxRead);
+	CommentRelay::NotifyAltOutboxRead(this);
 }
 
 void History::outboxRead(not_null<const HistoryItem*> wasRead) {

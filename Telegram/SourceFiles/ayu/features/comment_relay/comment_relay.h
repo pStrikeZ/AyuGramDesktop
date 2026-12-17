@@ -112,6 +112,9 @@ void JoinAsAccount(
 [[nodiscard]] bool IsRelayed(not_null<const HistoryItem*> item);
 [[nodiscard]] bool ShouldRightAlign(not_null<const HistoryItem*> item);
 [[nodiscard]] bool ShouldShowAltName(not_null<const HistoryItem*> item);
+[[nodiscard]] std::optional<bool> IsRelayedMessageUnread(
+	not_null<const HistoryItem*> item);
+void NotifyAltOutboxRead(not_null<History*> altHistory);
 [[nodiscard]] bool ApplyAltReactions(
 	not_null<HistoryItem*> item,
 	std::vector<Data::MessageReaction> &list,
