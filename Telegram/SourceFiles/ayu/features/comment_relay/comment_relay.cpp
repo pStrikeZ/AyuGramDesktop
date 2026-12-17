@@ -905,7 +905,10 @@ bool AltNeedsJoinGroup(
 		ChannelData *mainChannel,
 		MsgId topicRootId,
 		Fn<void()> onStateChanged) {
-	if (!mainChannel || mainChannel->amIn()) {
+	if (!mainChannel
+		|| mainChannel->amIn()
+		|| Data::CanSendAnything(mainChannel)
+		|| !ShouldBypassJoinToSend(mainChannel, topicRootId)) {
 		return false;
 	}
 	const auto altChannel = ResolveAltChannelForUi(
@@ -913,7 +916,7 @@ bool AltNeedsJoinGroup(
 		topicRootId,
 		std::move(onStateChanged));
 	if (!altChannel) {
-		return false;
+		return true;
 	}
 	return !altChannel->amIn()
 		&& (altChannel->joinToWrite() || !Data::CanSendAnything(altChannel));
