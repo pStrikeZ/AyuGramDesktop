@@ -543,8 +543,10 @@ void BottomControls::refreshJoinGroupText() {
 	}
 	if (const auto channel = _peer->asChannel()) {
 		if (!channel->amIn() && CommentRelay::AltNeedsJoinGroup(channel)) {
-			_joinGroup->setText(
-				Ui::Text::Upper(tr::ayu_CommentRelayJoinAsAlt(tr::now)));
+			_joinGroup->setText(Ui::Text::Upper(
+				(channel->requestToJoin() && !channel->amCreator())
+					? tr::ayu_CommentRelayApplyToJoinAsAlt(tr::now)
+					: tr::ayu_CommentRelayJoinAsAlt(tr::now)));
 		} else {
 			_joinGroup->setText(Ui::Text::Upper(channel->isBroadcast()
 				? tr::lng_profile_join_channel(tr::now)
