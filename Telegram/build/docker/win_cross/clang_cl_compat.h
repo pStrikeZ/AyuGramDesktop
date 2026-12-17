@@ -26,7 +26,4 @@
 #ifndef RPL_CONSUMER_TYPE_ERASED_ALWAYS
 #define RPL_CONSUMER_TYPE_ERASED_ALWAYS
 #endif
-
-#pragma clang diagnostic ignored "-Wmissing-field-initializers"
-#pragma clang diagnostic ignored "-Wmissing-designated-field-initializers"
 #endif
