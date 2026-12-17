@@ -9,7 +9,7 @@ A personal fork of [AyuGram Desktop](https://github.com/AyuGram/AyuGramDesktop) 
 ### pStrikeZ Mod Additions
 
 - **Account Relay** (`AyuGram Preferences -> pStrikeZ Mod -> Account Relay`)
-  - Decentralized multi-account relay across all supergroups (including channel comment sections) and postable channels — no fixed main/alt binding required, with an `Excluded Accounts` picker to opt out specific logged-in accounts.
+  - Decentralized multi-account relay across all supergroups (including channel comment sections) and signed broadcast channels — no fixed main/alt binding required, with an `Excluded Accounts` picker to opt out specific logged-in accounts.
   - Relays text, media, stickers, GIFs, voice/video notes, albums, edits, deletes, reactions (with optimistic sender-account avatars), bot inline callback buttons (such as anonymous-admin `Prove Identity`), sender-account read receipts (`✓✓` and `Seen by` participants), and typing suppression.
   - Unified persistent Send-As switcher merges all eligible logged-in accounts (preserving individual avatars/names for multiple anonymous admins and filtering alt channels by real server-side Premium), shows `Join Group` / `Apply to Join Group` with confirmation dialogs for joinable unjoined accounts (hiding non-joinable accounts in private groups), opens directly from the bottom join button when no account has joined, and adapts the compose placeholder (`Relay a message...` / `Relay anonymously...`).
   - Configurable `Right-Align Relayed Messages` toggle and a linked `Show Sender Name in Bubble` toggle.

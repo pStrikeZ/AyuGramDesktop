@@ -686,6 +686,9 @@ bool IsSupportedChannel(ChannelData *channel, const Config &cfg) {
 		return true;
 	}
 	if (channel->isBroadcast()) {
+		if (!channel->addsSignature() && !channel->signatureProfiles()) {
+			return false;
+		}
 		const auto viewerUid = channel->session().userId().bare;
 		for (const auto session : ListEligibleSessions(cfg, viewerUid)) {
 			if (CanSessionSendInChannel(session, channel)) {
