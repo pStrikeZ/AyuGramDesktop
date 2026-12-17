@@ -10,6 +10,7 @@
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_histories.h"
+#include "data/data_message_reactions.h"
 #include "data/data_peer.h"
 #include "data/data_peer_values.h"
 #include "data/data_photo.h"
@@ -80,6 +81,8 @@ struct State {
 	std::map<uint64, OriginInfo> origins;
 	std::map<uint64, InflightEntry> inflight;
 	QSet<QPair<uint64, int64>> relayedMsgs;
+	std::map<std::pair<uint64, int64>, std::vector<Data::ReactionId>> altReactions;
+	std::map<std::pair<uint64, int64>, qint64> pendingReactionUntilMs;
 	rpl::event_stream<> updates;
 };
 
@@ -145,11 +148,21 @@ void LoadConfigLocked(State &st, bool force) {
 	c.enabled = obj.value(u"enabled"_q).toBool(true);
 	c.mainUserId = static_cast<uint64>(obj.value(u"main_user_id"_q).toVariant().toULongLong());
 	c.altUserId = static_cast<uint64>(obj.value(u"alt_user_id"_q).toVariant().toULongLong());
-	c.autoComments = obj.value(u"auto_comments"_q).toBool(true);
 	c.onlyJoinToSend = obj.value(u"only_join_to_send"_q).toBool(true);
 	c.skipAdminGroups = obj.value(u"skip_admin_groups"_q).toBool(true);
-	if (obj.contains(u"relay_mark"_q)) {
-		c.relayMark = obj.value(u"relay_mark"_q).toString();
+	c.onlyRightInComments = obj.value(u"only_right_in_comments"_q).toBool(true);
+	const auto chatModeObj = obj.value(u"chat_mode"_q).toObject();
+	for (auto it = chatModeObj.begin(); it != chatModeObj.end(); ++it) {
+		bool ok = false;
+		const auto id = it.key().toULongLong(&ok);
+		if (ok && id) {
+			const auto modeStr = it.value().toString();
+			if (modeStr == u"alt"_q) {
+				c.chatMode[id] = true;
+			} else if (modeStr == u"main"_q) {
+				c.chatMode[id] = false;
+			}
+		}
 	}
 	for (const auto &v : obj.value(u"groups"_q).toArray()) {
 		const auto id = static_cast<uint64>(v.toVariant().toULongLong());
@@ -175,10 +188,14 @@ void SaveConfigLocked(State &st) {
 	obj.insert(u"enabled"_q, st.cfg.enabled);
 	obj.insert(u"main_user_id"_q, QJsonValue::fromVariant(qulonglong(st.cfg.mainUserId)));
 	obj.insert(u"alt_user_id"_q, QJsonValue::fromVariant(qulonglong(st.cfg.altUserId)));
-	obj.insert(u"auto_comments"_q, st.cfg.autoComments);
 	obj.insert(u"only_join_to_send"_q, st.cfg.onlyJoinToSend);
 	obj.insert(u"skip_admin_groups"_q, st.cfg.skipAdminGroups);
-	obj.insert(u"relay_mark"_q, st.cfg.relayMark);
+	obj.insert(u"only_right_in_comments"_q, st.cfg.onlyRightInComments);
+	QJsonObject chatModeObj;
+	for (const auto &[id, isAlt] : st.cfg.chatMode) {
+		chatModeObj.insert(QString::number(id), isAlt ? u"alt"_q : u"main"_q);
+	}
+	obj.insert(u"chat_mode"_q, chatModeObj);
 	QJsonArray groups;
 	for (const auto id : st.cfg.groups) {
 		groups.push_back(QJsonValue::fromVariant(qulonglong(id)));
@@ -662,6 +679,83 @@ void SendViaAlt(
 	altSession->api().sendMessage(std::move(altMessage));
 }
 
+bool IsCommentDiscussion(ChannelData *channel, MsgId topicRootId, const Config &cfg) {
+	if (!channel || !channel->isMegagroup()) {
+		return false;
+	}
+	const auto bare = peerToChannel(channel->id).bare;
+	if (cfg.excludeGroups.contains(bare)) {
+		return false;
+	}
+	if (cfg.groups.contains(bare)) {
+		return true;
+	}
+	{
+		auto &st = GetState();
+		std::lock_guard<std::mutex> lock(st.mutex);
+		if (st.knownDisc.contains(bare)) {
+			return true;
+		}
+	}
+	const auto isLinked = (channel->flags() & ChannelDataFlag::HasLink)
+		|| (channel->discussionLink() != nullptr);
+	bool isCommentThread = false;
+	if (!isLinked && topicRootId > 0) {
+		if (const auto rootItem = channel->owner().message(channel->id, topicRootId)) {
+			if (const auto fwd = rootItem->Get<HistoryMessageForwarded>()) {
+				isCommentThread = fwd->savedFromPeer && fwd->savedFromPeer->isChannel();
+			}
+		}
+	}
+	if (isLinked || isCommentThread) {
+		auto &st = GetState();
+		std::lock_guard<std::mutex> lock(st.mutex);
+		st.knownDisc.insert(bare);
+		return true;
+	}
+	return false;
+}
+
+bool HasRealPremium(not_null<Main::Session*> session) {
+	return bool(session->user()->flags() & UserDataFlag::Premium);
+}
+
+void SendReactionViaAlt(
+		not_null<Main::Session*> altSession,
+		not_null<ChannelData*> altChannel,
+		MsgId msgId,
+		std::vector<Data::ReactionId> chosen,
+		bool addToRecent) {
+	QVector<MTPReaction> mtpReactions;
+	for (const auto &r : chosen) {
+		if (!r.paid()) {
+			mtpReactions.push_back(Data::ReactionToMTP(r));
+		}
+	}
+	using Flag = MTPmessages_SendReaction::Flag;
+	const auto flags = (mtpReactions.isEmpty() ? Flag(0) : Flag::f_reaction)
+		| (addToRecent ? Flag::f_add_to_recent : Flag(0));
+	const auto discBare = peerToChannel(altChannel->id).bare;
+	const auto altUserId = altSession->userId().bare;
+	altSession->api().request(MTPmessages_SendReaction(
+		MTP_flags(flags),
+		altChannel->input(),
+		MTP_int(msgId),
+		MTP_vector<MTPReaction>(mtpReactions)
+	)).done([=](const MTPUpdates &result) {
+		if (const auto liveAlt = getSession(static_cast<ID>(altUserId))) {
+			liveAlt->api().applyUpdates(result);
+		}
+	}).fail([=](const MTP::Error &err) {
+		{
+			auto &st = GetState();
+			std::lock_guard<std::mutex> lock(st.mutex);
+			st.pendingReactionUntilMs.erase(std::make_pair(discBare, msgId.bare));
+		}
+		Ui::Toast::Show(u"Comment Relay: "_q + FormatError(err.type()));
+	}).send();
+}
+
 } // namespace
 
 Config GetConfig() {
@@ -702,9 +796,16 @@ bool IsTargetChannel(ChannelData *channel, MsgId topicRootId) {
 	if (!cfg.enabled || !cfg.mainUserId || !cfg.altUserId || cfg.mainUserId == cfg.altUserId) {
 		return false;
 	}
-	const auto bare = peerToChannel(channel->id).bare;
-	if (cfg.excludeGroups.contains(bare)) {
+	if (!IsCommentDiscussion(channel, topicRootId, cfg)) {
 		return false;
+	}
+	const auto mainCanSend = channel->amIn() || Data::CanSendAnything(channel);
+	if (!mainCanSend) {
+		return true;
+	}
+	const auto bare = peerToChannel(channel->id).bare;
+	if (const auto it = cfg.chatMode.find(bare); it != cfg.chatMode.end()) {
+		return it->second;
 	}
 	if (cfg.skipAdminGroups) {
 		if (channel->amCreator() || channel->hasAdminRights()) {
@@ -730,37 +831,7 @@ bool IsTargetChannel(ChannelData *channel, MsgId topicRootId) {
 	if (cfg.groups.contains(bare)) {
 		return true;
 	}
-	if (cfg.onlyJoinToSend
-		&& (channel->amIn() || Data::CanSendAnything(channel))) {
-		return false;
-	}
-	if (!cfg.autoComments) {
-		return false;
-	}
-	{
-		auto &st = GetState();
-		std::lock_guard<std::mutex> lock(st.mutex);
-		if (st.knownDisc.contains(bare)) {
-			return true;
-		}
-	}
-	const auto isLinked = (channel->flags() & ChannelDataFlag::HasLink)
-		|| (channel->discussionLink() != nullptr);
-	bool isCommentThread = false;
-	if (!isLinked && topicRootId > 0) {
-		if (const auto rootItem = channel->owner().message(channel->id, topicRootId)) {
-			if (const auto fwd = rootItem->Get<HistoryMessageForwarded>()) {
-				isCommentThread = fwd->savedFromPeer && fwd->savedFromPeer->isChannel();
-			}
-		}
-	}
-	if (isLinked || isCommentThread) {
-		auto &st = GetState();
-		std::lock_guard<std::mutex> lock(st.mutex);
-		st.knownDisc.insert(bare);
-		return true;
-	}
-	return false;
+	return !cfg.onlyJoinToSend;
 }
 
 bool ShouldBypassJoinToSend(ChannelData *channel, MsgId topicRootId) {
@@ -784,10 +855,16 @@ ChannelData *ResolveAltChannelForUi(
 		ChannelData *mainChannel,
 		MsgId topicRootId,
 		Fn<void()> onResolved) {
-	if (!ShouldBypassJoinToSend(mainChannel, topicRootId)) {
+	const auto cfg = GetConfig();
+	if (!mainChannel
+		|| !cfg.enabled
+		|| !cfg.mainUserId
+		|| !cfg.altUserId
+		|| cfg.mainUserId == cfg.altUserId
+		|| mainChannel->session().userId().bare != cfg.mainUserId
+		|| !IsCommentDiscussion(mainChannel, topicRootId, cfg)) {
 		return nullptr;
 	}
-	const auto cfg = GetConfig();
 	const auto altSession = getSession(static_cast<ID>(cfg.altUserId));
 	if (!altSession) {
 		return nullptr;
@@ -900,6 +977,131 @@ void JoinAltChannel(
 		});
 }
 
+bool ShouldShowMergedSendAs(not_null<PeerData*> peer) {
+	const auto channel = peer->asChannel();
+	if (!channel) {
+		return false;
+	}
+	const auto cfg = GetConfig();
+	if (!cfg.enabled
+		|| !cfg.mainUserId
+		|| !cfg.altUserId
+		|| cfg.mainUserId == cfg.altUserId
+		|| peer->session().userId().bare != cfg.mainUserId) {
+		return false;
+	}
+	if (!getSession(static_cast<ID>(cfg.altUserId))) {
+		return false;
+	}
+	return IsCommentDiscussion(channel, 0, cfg);
+}
+
+std::vector<Main::SendAsPeer> BuildSendAsList(
+		not_null<PeerData*> peer,
+		const std::vector<Main::SendAsPeer> &nativeList) {
+	if (!ShouldShowMergedSendAs(peer)) {
+		return nativeList;
+	}
+	const auto channel = peer->asChannel();
+	const auto cfg = GetConfig();
+	const auto altSession = getSession(static_cast<ID>(cfg.altUserId));
+	if (!altSession) {
+		return nativeList;
+	}
+
+	std::vector<Main::SendAsPeer> result;
+	result.push_back({
+		.peer = altSession->user(),
+		.premiumRequired = false,
+	});
+
+	if (const auto altChannel = ResolveAltChannelForUi(channel)) {
+		const auto altKey = Main::SendAsKey{ altChannel, Main::SendAsType::Message };
+		altSession->sendAsPeers().refresh(altKey);
+		const auto altHasRealPremium = HasRealPremium(altSession);
+		for (const auto &entry : altSession->sendAsPeers().list(altKey)) {
+			if (entry.peer == altSession->user()) {
+				continue;
+			}
+			if (entry.premiumRequired && !altHasRealPremium) {
+				continue;
+			}
+			result.push_back(entry);
+		}
+	}
+
+	const auto mainCanSend = channel->amIn() || Data::CanSendAnything(channel);
+	if (mainCanSend) {
+		bool hasMainSelf = false;
+		for (const auto &entry : nativeList) {
+			if (entry.peer == peer->session().user()) {
+				hasMainSelf = true;
+			}
+			result.push_back(entry);
+		}
+		if (!hasMainSelf) {
+			result.push_back({
+				.peer = peer->session().user(),
+				.premiumRequired = false,
+			});
+		}
+	}
+	return result;
+}
+
+not_null<PeerData*> ResolveSendAsPeer(
+		not_null<PeerData*> peer,
+		const std::vector<Main::SendAsPeer> &nativeList,
+		PeerId nativeChosen) {
+	if (!ShouldShowMergedSendAs(peer)) {
+		return Main::SendAsPeers::ResolveChosen(peer, nativeList, nativeChosen);
+	}
+	const auto channel = peer->asChannel();
+	const auto cfg = GetConfig();
+	const auto altSession = getSession(static_cast<ID>(cfg.altUserId));
+	if (!altSession) {
+		return Main::SendAsPeers::ResolveChosen(peer, nativeList, nativeChosen);
+	}
+	if (IsTargetChannel(channel)) {
+		if (const auto altChannel = ResolveAltChannelForUi(channel)) {
+			const auto altChosen = altSession->sendAsPeers().resolveChosen(altChannel);
+			const auto merged = BuildSendAsList(peer, nativeList);
+			for (const auto &entry : merged) {
+				if (entry.peer == altChosen) {
+					return altChosen;
+				}
+			}
+		}
+		return altSession->user();
+	}
+	return Main::SendAsPeers::ResolveChosen(peer, nativeList, nativeChosen);
+}
+
+bool HandleSendAsSelection(
+		not_null<PeerData*> peer,
+		not_null<PeerData*> chosen) {
+	if (!ShouldShowMergedSendAs(peer)) {
+		return false;
+	}
+	const auto channel = peer->asChannel();
+	const auto bare = peerToChannel(channel->id).bare;
+	const auto cfg = GetConfig();
+	const auto altSession = getSession(static_cast<ID>(cfg.altUserId));
+	const auto isAltChoice = altSession && (&chosen->session() == altSession);
+
+	auto nextCfg = cfg;
+	nextCfg.chatMode[bare] = isAltChoice;
+	SetConfig(nextCfg);
+
+	if (isAltChoice) {
+		if (const auto altChannel = ResolveAltChannelForUi(channel)) {
+			altSession->sendAsPeers().saveChosen(altChannel, chosen);
+		}
+		return true;
+	}
+	return false;
+}
+
 MessageFlags RewriteFlags(
 		not_null<History*> history,
 		PeerId rawFrom,
@@ -914,7 +1116,7 @@ MessageFlags RewriteFlags(
 	if (rawFrom != peerFromUser(UserId(cfg.altUserId))) {
 		return flags;
 	}
-	if (!IsTargetChannel(history->peer->asChannel())) {
+	if (!IsCommentDiscussion(history->peer->asChannel(), 0, cfg)) {
 		return flags;
 	}
 	return flags | MessageFlag::Outgoing;
@@ -934,7 +1136,7 @@ PeerId RewriteFrom(
 	if (rawFrom != peerFromUser(UserId(cfg.altUserId))) {
 		return rawFrom;
 	}
-	if (!IsTargetChannel(history->peer->asChannel())) {
+	if (!IsCommentDiscussion(history->peer->asChannel(), 0, cfg)) {
 		return rawFrom;
 	}
 	{
@@ -942,13 +1144,128 @@ PeerId RewriteFrom(
 		std::lock_guard<std::mutex> lock(st.mutex);
 		st.relayedMsgs.insert({ history->peer->id.value, id.bare });
 	}
-	return peerFromUser(UserId(cfg.mainUserId));
+	return rawFrom;
 }
 
 bool IsRelayed(not_null<const HistoryItem*> item) {
 	auto &st = GetState();
 	std::lock_guard<std::mutex> lock(st.mutex);
 	return st.relayedMsgs.contains({ item->history()->peer->id.value, item->id.bare });
+}
+
+bool ShouldRightAlign(
+		not_null<const HistoryItem*> item,
+		bool isRepliesContext) {
+	if (!IsRelayed(item)) {
+		return true;
+	}
+	return isRepliesContext || !GetConfig().onlyRightInComments;
+}
+
+bool ShouldSuppressTyping(not_null<History*> history, MsgId topMsgId) {
+	return ShouldBypassJoinToSend(history->peer->asChannel(), topMsgId);
+}
+
+bool ApplyAltReactions(
+		not_null<HistoryItem*> item,
+		std::vector<Data::MessageReaction> &list,
+		base::flat_map<Data::ReactionId, std::vector<Data::RecentReaction>> &recent) {
+	const auto cfg = GetConfig();
+	if (!cfg.enabled || !cfg.mainUserId || !cfg.altUserId || cfg.mainUserId == cfg.altUserId) {
+		return false;
+	}
+	if (item->history()->session().userId().bare != cfg.mainUserId) {
+		return false;
+	}
+	const auto channel = item->history()->peer->asChannel();
+	if (!IsCommentDiscussion(channel, 0, cfg)) {
+		return false;
+	}
+	const auto key = std::make_pair(peerToChannel(channel->id).bare, item->id.bare);
+	const auto nowMs = QDateTime::currentMSecsSinceEpoch();
+	bool inPendingWindow = false;
+	std::vector<Data::ReactionId> stored;
+	{
+		auto &st = GetState();
+		std::lock_guard<std::mutex> lock(st.mutex);
+		if (const auto pit = st.pendingReactionUntilMs.find(key); pit != st.pendingReactionUntilMs.end()) {
+			if (nowMs < pit->second) {
+				inPendingWindow = true;
+			} else {
+				st.pendingReactionUntilMs.erase(pit);
+			}
+		}
+		if (const auto it = st.altReactions.find(key); it != st.altReactions.end()) {
+			stored = it->second;
+		}
+	}
+
+	bool modified = false;
+	const auto altPeerId = peerFromUser(UserId(cfg.altUserId));
+	if (!inPendingWindow) {
+		for (auto &[rid, rlist] : recent) {
+			for (auto &rec : rlist) {
+				if (rec.peer->id == altPeerId) {
+					if (!rec.my) {
+						rec.my = true;
+						modified = true;
+					}
+					if (std::find(stored.begin(), stored.end(), rid) == stored.end()) {
+						stored.push_back(rid);
+					}
+				}
+			}
+		}
+	}
+	if (stored.empty()) {
+		return modified;
+	}
+	for (auto &entry : list) {
+		if (entry.count <= 0) {
+			continue;
+		}
+		if (std::find(stored.begin(), stored.end(), entry.id) != stored.end()) {
+			if (!entry.my) {
+				entry.my = true;
+				modified = true;
+			}
+		}
+	}
+	return modified;
+}
+
+bool TryRelayReaction(not_null<HistoryItem*> item, bool addToRecent) {
+	const auto channel = item->history()->peer->asChannel();
+	const auto topicRootId = item->topicRootId();
+	if (!ShouldBypassJoinToSend(channel, topicRootId)) {
+		return false;
+	}
+	const auto msgId = item->id;
+	const auto chosen = item->chosenReactions();
+	{
+		std::vector<Data::ReactionId> stored;
+		for (const auto &r : chosen) {
+			if (!r.paid()) {
+				stored.push_back(r);
+			}
+		}
+		auto &st = GetState();
+		std::lock_guard<std::mutex> lock(st.mutex);
+		const auto key = std::make_pair(peerToChannel(channel->id).bare, msgId.bare);
+		st.pendingReactionUntilMs[key] = QDateTime::currentMSecsSinceEpoch() + 5000;
+		if (stored.empty()) {
+			st.altReactions.erase(key);
+		} else {
+			st.altReactions[key] = std::move(stored);
+		}
+	}
+	return WithAltChannel(
+		channel,
+		topicRootId,
+		u"代发 Reaction"_q,
+		[=](not_null<Main::Session*> altSession, not_null<ChannelData*> altChannel) {
+			SendReactionViaAlt(altSession, altChannel, msgId, chosen, addToRecent);
+		});
 }
 
 bool TryRelayMessage(Api::MessageToSend &message) {

@@ -1,24 +1,35 @@
 #pragma once
 
 #include "api/api_common.h"
+#include "base/flat_map.h"
 #include "data/data_msg_id.h"
 #include "data/data_peer_id.h"
 #include "history/history_item.h"
 
 #include <QString>
 #include <QVector>
+#include <map>
 #include <memory>
+#include <vector>
 
 class ChannelData;
 class DocumentData;
 class History;
+class PeerData;
 class PhotoData;
 enum class SendMediaType;
 struct SendingAlbum;
 
 namespace Data {
+struct MessageReaction;
+struct ReactionId;
+struct RecentReaction;
 struct WebPageDraft;
 } // namespace Data
+
+namespace Main {
+struct SendAsPeer;
+} // namespace Main
 
 namespace Media::Encode {
 struct VideoSource;
@@ -34,10 +45,10 @@ struct Config {
 	bool enabled = true;
 	uint64 mainUserId = 0;
 	uint64 altUserId = 0;
-	bool autoComments = true;
 	bool onlyJoinToSend = true;
 	bool skipAdminGroups = true;
-	QString relayMark = u"↪"_q;
+	bool onlyRightInComments = true;
+	std::map<uint64, bool> chatMode;
 	QVector<uint64> groups;
 	QVector<uint64> excludeGroups;
 };
@@ -64,6 +75,20 @@ void JoinAltChannel(
 	MsgId topicRootId = 0,
 	Fn<void()> onDone = nullptr);
 
+// Merged Send-As switcher integration.
+[[nodiscard]] bool ShouldShowMergedSendAs(not_null<PeerData*> peer);
+[[nodiscard]] std::vector<Main::SendAsPeer> BuildSendAsList(
+	not_null<PeerData*> peer,
+	const std::vector<Main::SendAsPeer> &nativeList);
+[[nodiscard]] not_null<PeerData*> ResolveSendAsPeer(
+	not_null<PeerData*> peer,
+	const std::vector<Main::SendAsPeer> &nativeList,
+	PeerId nativeChosen);
+// Returns true if handled locally (do not send alt peer to main session).
+[[nodiscard]] bool HandleSendAsSelection(
+	not_null<PeerData*> peer,
+	not_null<PeerData*> chosen);
+
 // Inbound rewrite (called from HistoryItem constructor).
 [[nodiscard]] MessageFlags RewriteFlags(
 	not_null<History*> history,
@@ -74,9 +99,21 @@ void JoinAltChannel(
 	MsgId id,
 	PeerId rawFrom);
 [[nodiscard]] bool IsRelayed(not_null<const HistoryItem*> item);
+[[nodiscard]] bool ShouldRightAlign(
+	not_null<const HistoryItem*> item,
+	bool isRepliesContext);
+[[nodiscard]] bool ApplyAltReactions(
+	not_null<HistoryItem*> item,
+	std::vector<Data::MessageReaction> &list,
+	base::flat_map<Data::ReactionId, std::vector<Data::RecentReaction>> &recent);
 
-// Outbound text/reply relay (called from ApiWrap::sendMessage).
-// Returns true if the message was intercepted (handled or refused with toast).
+// Outbound relay hooks. Return true if intercepted (handled or refused with toast).
+[[nodiscard]] bool ShouldSuppressTyping(
+	not_null<History*> history,
+	MsgId topMsgId);
+[[nodiscard]] bool TryRelayReaction(
+	not_null<HistoryItem*> item,
+	bool addToRecent);
 [[nodiscard]] bool TryRelayMessage(Api::MessageToSend &message);
 
 [[nodiscard]] bool TryRelaySendFiles(

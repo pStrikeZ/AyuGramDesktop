@@ -154,6 +154,7 @@ void AyuLanguage::applyBuiltinTranslations() {
 	apply("ayu_CommentRelayAutoComments", "自动覆盖公开频道评论区", "自動覆蓋公開頻道評論區");
 	apply("ayu_CommentRelayOnlyJoinToSend", "仅需入群才能评论时代发", "僅需入群才能評論時代發");
 	apply("ayu_CommentRelaySkipAdmin", "群主 / 管理员群自动避让", "群主 / 管理員群自動避讓");
+	apply("ayu_CommentRelayOnlyRightInComments", "仅在评论区右侧显示代发消息", "僅在評論區右側顯示代發訊息");
 	apply("ayu_CommentRelayMarkSection", "代发标识", "代發標記");
 	apply("ayu_CommentRelayMarkButton", "代发消息标识文本", "代發訊息標記文字");
 	apply("ayu_CommentRelayMarkPrompt", "代发消息标识文本（留空则隐藏）", "代發訊息標記文字（留空則隱藏）");

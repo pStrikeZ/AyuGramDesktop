@@ -77,6 +77,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/features/comment_relay/comment_relay.h"
 #include "ayu/features/filters/filters_controller.h"
 #include "ayu/features/message_shot/message_shot.h"
 #include "styles/style_ayu_icons.h"
@@ -5936,7 +5937,9 @@ bool Message::hasFromName() const {
 	case Context::ScheduledTopic: {
 		const auto item = data();
 		const auto peer = item->history()->peer;
-		if (hasOutLayout() && !item->from()->isChannel()) {
+		if (hasOutLayout()
+			&& !item->from()->isChannel()
+			&& !CommentRelay::IsRelayed(item)) {
 			if (peer->isSelf()) {
 				if (const auto forwarded = item->Get<HistoryMessageForwarded>()) {
 					return forwarded->savedFromSender
@@ -6011,6 +6014,12 @@ bool Message::hasOutLayout() const {
 		}
 	}
 	if (item->isGuestChatBotMessage()) {
+		return false;
+	}
+	if (CommentRelay::IsRelayed(item)
+		&& !CommentRelay::ShouldRightAlign(
+			item,
+			context() == Context::Replies)) {
 		return false;
 	}
 	return item->out() && !item->isPost();

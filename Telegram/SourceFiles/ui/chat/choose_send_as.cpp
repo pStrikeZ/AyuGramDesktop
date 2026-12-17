@@ -25,6 +25,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_calls.h"
 #include "styles/style_chat_helpers.h"
 
+// AyuGram includes
+#include "ayu/features/comment_relay/comment_relay.h"
+#include "base/flat_set.h"
+#include "main/main_account.h"
+
+
 namespace Ui {
 namespace {
 
@@ -127,7 +133,18 @@ Main::Session &ListController::session() const {
 std::unique_ptr<Row> ListController::createRow(
 		const Main::SendAsPeer &sendAsPeer) {
 	auto result = std::make_unique<Row>(sendAsPeer);
-	if (sendAsPeer.peer->isSelf()) {
+	const auto relayCfg = CommentRelay::GetConfig();
+	const auto hasRelayAccounts = CommentRelay::IsActive()
+		&& ranges::any_of(_list, [&](const Main::SendAsPeer &entry) {
+			return entry.peer->isUser()
+				&& peerToUser(entry.peer->id).bare != relayCfg.mainUserId;
+		});
+	if (hasRelayAccounts && sendAsPeer.peer->isUser()) {
+		const auto uid = peerToUser(sendAsPeer.peer->id).bare;
+		result->setCustomStatus(uid == relayCfg.mainUserId
+			? tr::ayu_CommentRelayMainAccount(tr::now)
+			: tr::ayu_CommentRelayAltAccount(tr::now));
+	} else if (sendAsPeer.peer->isSelf()) {
 		result->setCustomStatus(
 			tr::lng_group_call_join_as_personal(tr::now));
 	} else if (sendAsPeer.peer->isMegagroup()) {
@@ -186,6 +203,18 @@ void ChooseSendAsBox(
 		st.label));
 
 	auto &lifetime = box->lifetime();
+	{
+		base::flat_set<not_null<Main::Account*>> watchedAccounts;
+		for (const auto &entry : list) {
+			watchedAccounts.emplace(&entry.peer->session().account());
+		}
+		for (const auto account : watchedAccounts) {
+			account->sessionChanges(
+			) | rpl::on_next([=] {
+				box->closeBox();
+			}, lifetime);
+		}
+	}
 	const auto delegate = lifetime.make_state<
 		PeerListContentDelegateSimple
 	>();
@@ -226,7 +255,9 @@ void SetupSendAsButton(
 		}
 		const auto key = Main::SendAsKey{ peer, Main::SendAsType::Message };
 		const auto session = &peer->session();
-		const auto &list = session->sendAsPeers().list(key);
+		const auto list = CommentRelay::BuildSendAsList(
+			peer,
+			session->sendAsPeers().list(key));
 		if (list.size() < 2) {
 			return;
 		}
@@ -258,7 +289,10 @@ void SetupSendAsButton(
 			Ui::ChooseSendAsBox,
 			st,
 			list,
-			session->sendAsPeers().resolveChosen(peer),
+			CommentRelay::ResolveSendAsPeer(
+				peer,
+				session->sendAsPeers().list(key),
+				session->sendAsPeers().chosen(peer)),
 			done));
 	});
 
@@ -271,21 +305,44 @@ void SetupSendAsButton(
 
 		auto updates = rpl::single(
 			rpl::empty
-		) | rpl::then(channel->session().sendAsPeers().updated(
-		) | rpl::filter(
-			_1 == Main::SendAsKey(channel, Main::SendAsType::Message)
-		) | rpl::to_empty);
+		) | rpl::then(rpl::merge(
+			channel->session().sendAsPeers().updated(
+			) | rpl::filter(
+				_1 == Main::SendAsKey(channel, Main::SendAsType::Message)
+			) | rpl::to_empty,
+			CommentRelay::ConfigUpdates()));
 
 		return rpl::combine(
 			std::move(updates),
 			channel->adminRightsValue()
 		) | rpl::map([=] {
-			return channel->session().sendAsPeers().resolveChosen(channel);
+			return CommentRelay::ResolveSendAsPeer(
+				channel,
+				channel->session().sendAsPeers().list(
+					{ channel, Main::SendAsType::Message }),
+				channel->session().sendAsPeers().chosen(channel));
 		}) | rpl::distinct_until_changed(
-		) | rpl::map([=](not_null<PeerData*> chosen) {
-			return Data::PeerUserpicImageValue(
-				chosen,
-				size * style::DevicePixelRatio());
+		) | rpl::map([=](not_null<PeerData*> chosen) -> rpl::producer<QImage> {
+			const auto rawSize = size * style::DevicePixelRatio();
+			if (&chosen->session() == &channel->session()) {
+				return Data::PeerUserpicImageValue(chosen, rawSize);
+			}
+			const auto account = &chosen->session().account();
+			return rpl::make_producer<QImage>([=](auto consumer) {
+				auto result = rpl::lifetime();
+				const auto inner = result.make_state<rpl::lifetime>();
+				Data::PeerUserpicImageValue(
+					chosen,
+					rawSize
+				) | rpl::on_next([=](QImage &&image) {
+					consumer.put_next(std::move(image));
+				}, *inner);
+				account->sessionChanges(
+				) | rpl::take(1) | rpl::on_next([=] {
+					inner->destroy();
+				}, result);
+				return result;
+			});
 		}) | rpl::flatten_latest();
 	}) | rpl::flatten_latest();
 

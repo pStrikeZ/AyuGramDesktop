@@ -3915,7 +3915,10 @@ bool HistoryItem::canReact() const {
 	}
 	const auto peer = history()->peer;
 	return (peer->isChat() || peer->isMegagroup())
-		? !peer->amRestricted(ChatRestriction::SendReactions)
+		? (!peer->amRestricted(ChatRestriction::SendReactions)
+			|| CommentRelay::ShouldBypassJoinToSend(
+				peer->asChannel(),
+				topicRootId()))
 		: true;
 }
 

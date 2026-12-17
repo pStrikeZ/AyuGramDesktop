@@ -155,11 +155,6 @@ void BuildContent(SectionBuilder &builder) {
 		curCfg.enabled,
 		[](CommentRelay::Config &c, bool v) { c.enabled = v; });
 	addToggle(
-		u"ayu/relay_auto_comments"_q,
-		tr::ayu_CommentRelayAutoComments(),
-		curCfg.autoComments,
-		[](CommentRelay::Config &c, bool v) { c.autoComments = v; });
-	addToggle(
 		u"ayu/relay_only_join_to_send"_q,
 		tr::ayu_CommentRelayOnlyJoinToSend(),
 		curCfg.onlyJoinToSend,
@@ -169,43 +164,17 @@ void BuildContent(SectionBuilder &builder) {
 		tr::ayu_CommentRelaySkipAdmin(),
 		curCfg.skipAdminGroups,
 		[](CommentRelay::Config &c, bool v) { c.skipAdminGroups = v; });
+	addToggle(
+		u"ayu/relay_only_right_in_comments"_q,
+		tr::ayu_CommentRelayOnlyRightInComments(),
+		curCfg.onlyRightInComments,
+		[](CommentRelay::Config &c, bool v) { c.onlyRightInComments = v; });
 
 	builder.addSkip();
 	builder.addDivider();
 	builder.addSkip();
 
 	const auto controller = builder.controller();
-	builder.addSubsectionTitle(tr::ayu_CommentRelayMarkSection());
-	auto markLabel = rpl::single(rpl::empty)
-		| rpl::then(CommentRelay::ConfigUpdates())
-		| rpl::map([] {
-			const auto mark = CommentRelay::GetConfig().relayMark;
-			return mark.isEmpty()
-				? tr::ayu_CommentRelayMarkHidden(tr::now)
-				: mark;
-		});
-	builder.addButton({
-		.id = u"ayu/relay_mark"_q,
-		.title = tr::ayu_CommentRelayMarkButton(),
-		.st = &st::settingsButtonNoIcon,
-		.label = std::move(markLabel),
-		.onClick = [=] {
-			controller->show(Box<EditMarkBox>(
-				tr::ayu_CommentRelayMarkPrompt(),
-				CommentRelay::GetConfig().relayMark,
-				u"↪"_q,
-				[](const QString &value) {
-					auto cfg = CommentRelay::GetConfig();
-					cfg.relayMark = value;
-					CommentRelay::SetConfig(cfg);
-				}));
-		},
-	});
-
-	builder.addSkip();
-	builder.addDivider();
-	builder.addSkip();
-
 	builder.addSubsectionTitle(tr::ayu_CommentRelayStatusLogs());
 	builder.addButton({
 		.id = u"ayu/relay_logs"_q,

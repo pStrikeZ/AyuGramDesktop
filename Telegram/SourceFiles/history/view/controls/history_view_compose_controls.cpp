@@ -1557,9 +1557,7 @@ void ComposeControls::setHistory(SetHistoryArgs &&args) {
 	updateFieldPlaceholder();
 	updateAttachBotsMenu();
 
-	_sendAsLifetime.destroy();
 	_sendAs = nullptr;
-	_sendAsTargetPeer = nullptr;
 	_silent = nullptr;
 	if (!_history) {
 		return;
@@ -1569,8 +1567,7 @@ void ComposeControls::setHistory(SetHistoryArgs &&args) {
 	CommentRelay::ConfigUpdates(
 	) | rpl::on_next([=, videoStream = args.videoStream] {
 		updateFieldPlaceholder();
-		if (_history) {
-			initSendAsButton(_history->peer, videoStream);
+		if (_history && updateSendAsButton(videoStream)) {
 			updateControlsVisibility();
 			updateControlsGeometry(_wrap->size());
 			orderControls();
@@ -1737,10 +1734,9 @@ void ComposeControls::setCurrentDialogsEntryState(
 }
 
 PeerData *ComposeControls::sendAsPeer() const {
-	if (!_sendAs || !_history || _sendAsTargetPeer != _history->peer.get()) {
-		return nullptr;
-	}
-	return session().sendAsPeers().resolveChosen(_history->peer).get();
+	return (_sendAs && _history)
+		? session().sendAsPeers().resolveChosen(_history->peer).get()
+		: nullptr;
 }
 
 void ComposeControls::move(int x, int y) {
@@ -4356,42 +4352,30 @@ void ComposeControls::initSendAsButton(
 	using namespace rpl::mappers;
 	using namespace Main;
 
-	_sendAsLifetime.destroy();
-
-	const auto channel = !videoStream ? peer->asChannel() : nullptr;
-	const auto isRelay = channel
-		&& CommentRelay::ShouldBypassJoinToSend(channel, _topicRootId);
-	auto targetPeer = peer.get();
-	if (isRelay) {
-		targetPeer = CommentRelay::ResolveAltChannelForUi(
-			channel,
-			_topicRootId,
-			crl::guard(_wrap.get(), [=] {
-				if (_history && _history->peer == peer) {
-					initSendAsButton(peer, videoStream);
-					updateControlsVisibility();
-					updateControlsGeometry(_wrap->size());
-					orderControls();
-				}
-			}));
-		if (!targetPeer) {
-			if (updateSendAsButton(videoStream)) {
-				updateControlsVisibility();
-				updateControlsGeometry(_wrap->size());
-				orderControls();
-			}
-			return;
+	if (!videoStream) {
+		if (const auto channel = peer->asChannel()) {
+			CommentRelay::ResolveAltChannelForUi(
+				channel,
+				_topicRootId,
+				crl::guard(_wrap.get(), [=] {
+					if (_history && _history->peer == peer
+						&& updateSendAsButton(videoStream)) {
+						updateControlsVisibility();
+						updateControlsGeometry(_wrap->size());
+						orderControls();
+					}
+				}));
 		}
 	}
 
 	// SendAsPeers::shouldChoose checks Data::CanSendAnything(PeerData*).
 	const auto key = SendAsKey{
-		targetPeer,
+		peer,
 		videoStream ? SendAsType::VideoStream : SendAsType::Message,
 	};
 	rpl::combine(
 		rpl::single(key) | rpl::then(
-			targetPeer->session().sendAsPeers().updated() | rpl::filter(_1 == key)
+			session().sendAsPeers().updated() | rpl::filter(_1 == key)
 		),
 		(videoStream
 			? rpl::single(true)
@@ -4402,7 +4386,7 @@ void ComposeControls::initSendAsButton(
 			updateControlsGeometry(_wrap->size());
 			orderControls();
 		}
-	}, _sendAsLifetime);
+	}, _historyLifetime);
 
 	updateSendAsButton(videoStream);
 }
@@ -5940,42 +5924,28 @@ bool ComposeControls::updateSendAsButton(
 	const auto type = videoStream
 		? Main::SendAsType::VideoStream
 		: Main::SendAsType::Message;
-	const auto channel = (!videoStream && peer) ? peer->asChannel() : nullptr;
-	const auto isRelay = channel
-		&& CommentRelay::ShouldBypassJoinToSend(channel, _topicRootId);
-	const auto targetPeer = isRelay
-		? static_cast<PeerData*>(
-			CommentRelay::ResolveAltChannelForUi(channel, _topicRootId))
-		: peer;
 	if (!_features.sendAs
-		|| !targetPeer
+		|| !peer
 		|| isEditingMessage()
-		|| !targetPeer->session().sendAsPeers().shouldChoose(
-			{ targetPeer, type })) {
+		|| !session().sendAsPeers().shouldChoose({ peer, type })) {
 		if (!_sendAs) {
 			return false;
 		}
 		_videoStreamAdmin = false;
 		_sendAs = nullptr;
-		_sendAsTargetPeer = nullptr;
 		return true;
-	} else if (_sendAs && _sendAsTargetPeer == targetPeer) {
+	} else if (_sendAs) {
 		return false;
 	}
 	const auto &st = _st.chooseSendAs;
 	_sendAs = std::make_unique<Ui::SendAsButton>(_wrap.get(), st.button);
-	_sendAsTargetPeer = targetPeer;
 	if (videoStream) {
 		Ui::SetupSendAsButton(_sendAs.get(), st, videoStream, _show);
 		_videoStreamAdmin = videoStream->creator();
 		initEditStarsButton();
 		updateControlsGeometry(_wrap->size());
 	} else {
-		Ui::SetupSendAsButton(
-			_sendAs.get(),
-			st,
-			rpl::single(targetPeer),
-			_show);
+		Ui::SetupSendAsButton(_sendAs.get(), st, rpl::single(peer), _show);
 		_videoStreamAdmin = false;
 	}
 	return true;

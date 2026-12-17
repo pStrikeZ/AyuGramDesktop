@@ -14,6 +14,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_user.h"
 #include "main/main_session.h"
 
+// AyuGram includes
+#include "ayu/features/comment_relay/comment_relay.h"
+#include "core/application.h"
+#include "main/main_domain.h"
+
+
 namespace Main {
 namespace {
 
@@ -42,10 +48,38 @@ SendAsPeers::SendAsPeers(not_null<Session*> session)
 	}) | rpl::on_next([=](not_null<PeerData*> peer, int) {
 		refresh(peer, true);
 	}, _lifetime);
+
+	const auto notifyAllMessageKeys = [=] {
+		for (const auto &[key, list] : _lists) {
+			if (key.type == SendAsType::Message) {
+				_updates.fire_copy(key);
+			}
+		}
+		for (const auto &[key, when] : _lastRequestTime) {
+			if (key.type == SendAsType::Message && !_lists.contains(key)) {
+				_updates.fire_copy(key);
+			}
+		}
+	};
+	CommentRelay::ConfigUpdates(
+	) | rpl::on_next(notifyAllMessageKeys, _lifetime);
+	if (Core::IsAppLaunched()) {
+		Core::App().domain().accountsChanges(
+		) | rpl::on_next(notifyAllMessageKeys, _lifetime);
+	}
 }
 
 bool SendAsPeers::shouldChoose(SendAsKey key) {
 	refresh(key);
+	if (key.type == SendAsType::Message
+		&& CommentRelay::ShouldShowMergedSendAs(key.peer)) {
+		const auto merged = CommentRelay::BuildSendAsList(key.peer, list(key));
+		if (merged.size() < 2) {
+			return false;
+		}
+		return Data::CanSendAnything(key.peer, false)
+			|| CommentRelay::ShouldBypassJoinToSend(key.peer->asChannel());
+	}
 	if (list(key).size() < 2) {
 		return false;
 	}
@@ -91,6 +125,9 @@ rpl::producer<SendAsKey> SendAsPeers::updated() const {
 void SendAsPeers::saveChosen(
 		not_null<PeerData*> peer,
 		not_null<PeerData*> chosen) {
+	if (CommentRelay::HandleSendAsSelection(peer, chosen)) {
+		return;
+	}
 	peer->session().api().request(MTPmessages_SaveDefaultSendAs(
 		peer->input(),
 		chosen->input()
