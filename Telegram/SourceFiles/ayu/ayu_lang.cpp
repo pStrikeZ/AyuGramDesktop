@@ -141,7 +141,7 @@ void AyuLanguage::applyBuiltinTranslations() {
 	apply("ayu_FiltersSkipSharedWhenCanDelete",
 		"有删消息权限时忽略全局正则",
 		"有刪訊息權限時忽略全域正則");
-	apply("ayu_CategoryCommentRelay", "评论代发", "評論代發");
+	apply("ayu_CategoryCommentRelay", "账号代发", "帳號代發");
 	apply("ayu_CommentRelayAccounts", "账号配置", "帳號設定");
 	apply("ayu_CommentRelayMainAccount", "大号", "主帳號");
 	apply("ayu_CommentRelayAltAccount", "代发小号", "代發副帳號");
@@ -150,7 +150,7 @@ void AyuLanguage::applyBuiltinTranslations() {
 	apply("ayu_CommentRelayNotLoggedIn", "ID:{item}（未登录）", "ID:{item}（未登入）");
 	apply("ayu_CommentRelaySameAccountError", "大号与小号不能相同。", "主帳號與副帳號不能相同。");
 	apply("ayu_CommentRelaySwitches", "中转开关", "中轉開關");
-	apply("ayu_CommentRelayEnable", "启用评论区代发", "啟用評論區代發");
+	apply("ayu_CommentRelayEnable", "启用账号代发", "啟用帳號代發");
 	apply("ayu_CommentRelayAutoComments", "自动覆盖公开频道评论区", "自動覆蓋公開頻道評論區");
 	apply("ayu_CommentRelayOnlyJoinToSend", "仅需入群才能评论时代发", "僅需入群才能評論時代發");
 	apply("ayu_CommentRelaySkipAdmin", "群主 / 管理员群自动避让", "群主 / 管理員群自動避讓");
@@ -167,11 +167,11 @@ void AyuLanguage::applyBuiltinTranslations() {
 	apply("ayu_CommentRelayMarkHidden", "已隐藏", "已隱藏");
 	apply("ayu_CommentRelayStatusLogs", "状态与日志", "狀態與日誌");
 	apply("ayu_CommentRelayViewLogs", "查看最近简化日志", "檢視最近簡化日誌");
-	apply("ayu_CommentRelayPlaceholder", "通过小号代发消息...", "透過副帳號代發訊息...");
-	apply("ayu_CommentRelayPlaceholderAnonymous", "通过小号匿名代发...", "透過副帳號匿名代發...");
+	apply("ayu_CommentRelayPlaceholder", "代发消息...", "代發訊息...");
+	apply("ayu_CommentRelayPlaceholderAnonymous", "匿名代发消息...", "匿名代發訊息...");
 	apply("ayu_CommentRelayJoinAsAlt", "使用小号加入讨论群", "使用副帳號加入討論群");
 	apply("ayu_CommentRelayApplyToJoinAsAlt", "使用小号申请加入讨论群", "使用副帳號申請加入討論群");
-	apply("ayu_CommentRelayErrSlowmode", "评论区慢速模式，请等待 {seconds} 秒 ({code})", "評論區慢速模式，請等待 {seconds} 秒 ({code})");
+	apply("ayu_CommentRelayErrSlowmode", "当前聊天慢速模式，请等待 {seconds} 秒 ({code})", "目前聊天慢速模式，請等待 {seconds} 秒 ({code})");
 	apply("ayu_CommentRelayErrFlood", "代发账号请求频繁，请等待 {seconds} 秒 ({code})", "代發帳號請求頻繁，請等待 {seconds} 秒 ({code})");
 	apply("ayu_CommentRelayErrBanned", "代发账号已被该群组封禁 ({code})", "代發帳號已被該群組封鎖 ({code})");
 	apply("ayu_CommentRelayErrJoinRequired", "该群组要求先加群才能发言 ({code})", "該群組要求先加群才能發言 ({code})");

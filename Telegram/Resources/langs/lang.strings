@@ -10058,7 +10058,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_UpdateAyuGram" = "Update AyuGram";
 "ayu_UtilityRestartRequired" = "The app will close in 5 seconds.";
 "ayu_FiltersSkipSharedWhenCanDelete" = "Ignore Shared Filters (Can Delete)";
-"ayu_CategoryCommentRelay" = "Comment Relay";
+"ayu_CategoryCommentRelay" = "Account Relay";
 "ayu_CommentRelayAccounts" = "Accounts";
 "ayu_CommentRelayMainAccount" = "Main Account";
 "ayu_CommentRelayAltAccount" = "Relay Account";
@@ -10067,7 +10067,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_CommentRelayNotLoggedIn" = "ID:{item} (not logged in)";
 "ayu_CommentRelaySameAccountError" = "Main and relay accounts cannot be the same.";
 "ayu_CommentRelaySwitches" = "Options";
-"ayu_CommentRelayEnable" = "Enable Comment Relay";
+"ayu_CommentRelayEnable" = "Enable Account Relay";
 "ayu_CommentRelayAutoComments" = "Auto-Cover Public Comments";
 "ayu_CommentRelayOnlyJoinToSend" = "Only When Join Required";
 "ayu_CommentRelaySkipAdmin" = "Skip Managed Groups";

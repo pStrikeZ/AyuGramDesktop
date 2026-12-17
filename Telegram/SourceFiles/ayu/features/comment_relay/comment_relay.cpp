@@ -745,7 +745,7 @@ bool WithAltChannel(
 		uint64 explicitAltUserId = 0) {
 	const auto cfg = GetConfig();
 	const auto fail = [&](const QString &msg) {
-		Ui::Toast::Show(u"Comment Relay: "_q + msg);
+		Ui::Toast::Show(u"Account Relay: "_q + msg);
 		if (onError) {
 			onError(msg);
 		}
@@ -868,7 +868,7 @@ void SendReactionViaAlt(
 			std::lock_guard<std::mutex> lock(st.mutex);
 			st.pendingReactionUntilMs.erase(std::make_pair(discBare, msgId.bare));
 		}
-		Ui::Toast::Show(u"Comment Relay: "_q + FormatError(err.type()));
+		Ui::Toast::Show(u"Account Relay: "_q + FormatError(err.type()));
 	}).send();
 }
 
@@ -1136,9 +1136,9 @@ void JoinAsAccount(
 				return;
 			}
 			if (!ok) {
-				Ui::Toast::Show(u"Comment Relay: "_q + FormatError(code));
+				Ui::Toast::Show(u"Account Relay: "_q + FormatError(code));
 			} else {
-				Ui::Toast::Show(u"Comment Relay: "_q + tr::ayu_CommentRelayErrSessionUnavailable(tr::now));
+				Ui::Toast::Show(u"Account Relay: "_q + tr::ayu_CommentRelayErrSessionUnavailable(tr::now));
 			}
 		});
 }
@@ -1699,11 +1699,11 @@ bool TryRelayMessage(Api::MessageToSend &message) {
 		return false;
 	}
 	if (message.action.options.scheduled) {
-		Ui::Toast::Show(u"Comment Relay: "_q + tr::ayu_CommentRelayErrScheduledUnsupported(tr::now));
+		Ui::Toast::Show(u"Account Relay: "_q + tr::ayu_CommentRelayErrScheduledUnsupported(tr::now));
 		return true;
 	}
 	if (message.action.options.price || message.action.options.starsApproved) {
-		Ui::Toast::Show(u"Comment Relay: "_q + tr::ayu_CommentRelayErrPaidUnsupported(tr::now));
+		Ui::Toast::Show(u"Account Relay: "_q + tr::ayu_CommentRelayErrPaidUnsupported(tr::now));
 		return true;
 	}
 
@@ -1739,11 +1739,11 @@ bool TryRelaySendFiles(
 		return false;
 	}
 	if (action.options.scheduled) {
-		Ui::Toast::Show(u"Comment Relay: "_q + tr::ayu_CommentRelayErrScheduledUnsupported(tr::now));
+		Ui::Toast::Show(u"Account Relay: "_q + tr::ayu_CommentRelayErrScheduledUnsupported(tr::now));
 		return true;
 	}
 	if (action.options.price || action.options.starsApproved) {
-		Ui::Toast::Show(u"Comment Relay: "_q + tr::ayu_CommentRelayErrPaidUnsupported(tr::now));
+		Ui::Toast::Show(u"Account Relay: "_q + tr::ayu_CommentRelayErrPaidUnsupported(tr::now));
 		return true;
 	}
 	if (action.clearDraft) {
@@ -1785,11 +1785,11 @@ bool TryRelaySendVoice(
 		return false;
 	}
 	if (action.options.scheduled) {
-		Ui::Toast::Show(u"Comment Relay: "_q + tr::ayu_CommentRelayErrScheduledUnsupported(tr::now));
+		Ui::Toast::Show(u"Account Relay: "_q + tr::ayu_CommentRelayErrScheduledUnsupported(tr::now));
 		return true;
 	}
 	if (action.options.price || action.options.starsApproved) {
-		Ui::Toast::Show(u"Comment Relay: "_q + tr::ayu_CommentRelayErrPaidUnsupported(tr::now));
+		Ui::Toast::Show(u"Account Relay: "_q + tr::ayu_CommentRelayErrPaidUnsupported(tr::now));
 		return true;
 	}
 	const auto origReplyTo = action.replyTo;
@@ -1820,11 +1820,11 @@ bool TryRelayExistingDocument(
 		return false;
 	}
 	if (message.action.options.scheduled) {
-		Ui::Toast::Show(u"Comment Relay: "_q + tr::ayu_CommentRelayErrScheduledUnsupported(tr::now));
+		Ui::Toast::Show(u"Account Relay: "_q + tr::ayu_CommentRelayErrScheduledUnsupported(tr::now));
 		return true;
 	}
 	if (message.action.options.price || message.action.options.starsApproved) {
-		Ui::Toast::Show(u"Comment Relay: "_q + tr::ayu_CommentRelayErrPaidUnsupported(tr::now));
+		Ui::Toast::Show(u"Account Relay: "_q + tr::ayu_CommentRelayErrPaidUnsupported(tr::now));
 		return true;
 	}
 	const auto origReplyTo = message.action.replyTo;
@@ -1869,7 +1869,7 @@ bool TryRelayExistingDocument(
 					st::sendMediaPreviewSize,
 					false);
 				if (list.files.empty()) {
-					Ui::Toast::Show(u"Comment Relay: "_q + tr::ayu_CommentRelayErrMediaPrepareFailed(tr::now));
+					Ui::Toast::Show(u"Account Relay: "_q + tr::ayu_CommentRelayErrMediaPrepareFailed(tr::now));
 					return;
 				}
 				list.files.front().caption = cleanedText;
@@ -1905,7 +1905,7 @@ bool TryRelayExistingDocument(
 					? liveViewer->data().document(docId)
 					: nullptr;
 				if (!liveViewer || !liveDoc) {
-					Ui::Toast::Show(u"Comment Relay: "_q + tr::ayu_CommentRelayErrMediaUnavailable(tr::now));
+					Ui::Toast::Show(u"Account Relay: "_q + tr::ayu_CommentRelayErrMediaUnavailable(tr::now));
 					return;
 				}
 				if (const auto livePath = liveDoc->filepath(true);
@@ -1916,7 +1916,7 @@ bool TryRelayExistingDocument(
 				auto tmp = QTemporaryFile(QDir::tempPath() + u"/ayu_relay_dl_XXXXXX"_q + ext);
 				tmp.setAutoRemove(false);
 				if (!tmp.open()) {
-					Ui::Toast::Show(u"Comment Relay: "_q + tr::ayu_CommentRelayErrTempFileFailed(tr::now));
+					Ui::Toast::Show(u"Account Relay: "_q + tr::ayu_CommentRelayErrTempFileFailed(tr::now));
 					return;
 				}
 				const auto tmpPath = tmp.fileName();
@@ -1932,7 +1932,7 @@ bool TryRelayExistingDocument(
 						if (QFileInfo::exists(tmpPath) && QFileInfo(tmpPath).size() > 0) {
 							sendPreparedFile(tmpPath);
 						} else {
-							Ui::Toast::Show(u"Comment Relay: "_q + tr::ayu_CommentRelayErrMediaDownloadFailed(tr::now));
+							Ui::Toast::Show(u"Account Relay: "_q + tr::ayu_CommentRelayErrMediaDownloadFailed(tr::now));
 						}
 					}
 				}, *lifetime);
@@ -2033,7 +2033,7 @@ bool TryRelayExistingPhoto(
 	const auto image = view ? view->image(Data::PhotoSize::Large) : nullptr;
 	const auto qimg = image ? image->original() : QImage();
 	if (qimg.isNull()) {
-		Ui::Toast::Show(u"Comment Relay: "_q + tr::ayu_CommentRelayErrPhotoNotLoaded(tr::now));
+		Ui::Toast::Show(u"Account Relay: "_q + tr::ayu_CommentRelayErrPhotoNotLoaded(tr::now));
 		return true;
 	}
 	return WithAltChannel(
@@ -2155,7 +2155,7 @@ bool TryRelayEditMessage(
 				}
 			}).fail([=](const MTP::Error &err, mtpRequestId) {
 				Ui::Toast::Show(
-					u"Comment Relay: "_q
+					u"Account Relay: "_q
 					+ tr::ayu_CommentRelayErrEditFailed(tr::now, lt_code, err.type()));
 				if (fail) {
 					fail(err.type(), 0);
@@ -2228,7 +2228,7 @@ bool TryRelayDeleteMessages(
 					}
 				}).fail([=](const MTP::Error &err) {
 					Ui::Toast::Show(
-						u"Comment Relay: "_q
+						u"Account Relay: "_q
 						+ tr::ayu_CommentRelayErrDeleteFailed(tr::now, lt_code, err.type()));
 				}).send();
 			},
