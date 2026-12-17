@@ -12,7 +12,7 @@ BINARY_PATH=""
 OUT_DIR="${REPO_ROOT}/out/flatpak"
 BUILD_BINARY=0
 INSTALL_USER=0
-DOCKER_IMAGE="${CENTOS_ENV_IMAGE:-ghcr.io/telegramdesktop/tdesktop/centos_env:latest}"
+DOCKER_IMAGE="${CENTOS_ENV_IMAGE:-ghcr.io/telegramdesktop/tdesktop/centos_env@sha256:e5d454ea7e1ed05de63d0a46f5953ee0c44a5c82eca4d4094fd3565f1be83751}"
 API_ID="${TDESKTOP_API_ID:-2040}"
 API_HASH="${TDESKTOP_API_HASH:-b18441a1ff607e10a989891a5462e627}"
 CCACHE_DIR_HOST="${FLATPAK_CCACHE_DIR:-}"
@@ -109,10 +109,6 @@ if [ "$BUILD_BINARY" -eq 1 ]; then
 			-e CCACHE_COMPRESS=1
 			-e CCACHE_MAXSIZE="${CCACHE_MAXSIZE:-1.5G}"
 			-e CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime
-		)
-		CMAKE_EXTRA_ARGS+=(
-			-D "CMAKE_C_COMPILER_LAUNCHER=ccache"
-			-D "CMAKE_CXX_COMPILER_LAUNCHER=ccache"
 		)
 	fi
 	if [ -f "${REPO_ROOT}/cmake/external/boost/CMakeLists.txt" ] && grep -q 'find_package(Boost COMPONENTS regex REQUIRED)' "${REPO_ROOT}/cmake/external/boost/CMakeLists.txt"; then

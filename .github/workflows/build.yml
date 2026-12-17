@@ -332,7 +332,7 @@ jobs:
           save-always: true
 
       - name: Pull upstream centos_env image
-        run: docker pull ghcr.io/telegramdesktop/tdesktop/centos_env:latest
+        run: docker pull ghcr.io/telegramdesktop/tdesktop/centos_env@sha256:e5d454ea7e1ed05de63d0a46f5953ee0c44a5c82eca4d4094fd3565f1be83751
 
       - name: Build Linux x64 binary and Flatpak bundle
         env:
