@@ -9,13 +9,15 @@ A personal fork of [AyuGram Desktop](https://github.com/AyuGram/AyuGramDesktop) 
 ### pStrikeZ Mod Additions
 
 - **Comment Relay** (`AyuGram Preferences -> pStrikeZ Mod -> Comment Relay`)
-  - Relay channel comments (text, media, stickers, GIFs, voice/video notes, albums, edits, and deletes) through a secondary logged-in account without joining discussion groups on your main account.
-  - Supports `Auto-Cover Public Comments`, `Only When Join Required`, `Skip Managed Groups`, customizable relayed-message mark (default `↪`), `Relay a message...` compose placeholder, and alt-account Send-As avatar/channel switching.
+  - Decentralized multi-account relay across all supergroups (including channel comment sections) and postable channels — no fixed main/alt binding required, with an `Excluded Accounts` picker to opt out specific logged-in accounts.
+  - Relays text, media, stickers, GIFs, voice/video notes, albums, edits, deletes, reactions (with optimistic alt-account avatars), bot inline callback buttons (such as anonymous-admin `Prove Identity`), and typing suppression.
+  - Unified persistent Send-As switcher merges all eligible logged-in accounts (preserving individual avatars/names for multiple anonymous admins and filtering alt channels by real server-side Premium), shows `Join Group` / `Apply to Join Group` with confirmation dialogs for joinable unjoined accounts (hiding non-joinable accounts in private groups), opens directly from the bottom join button when no account has joined, and adapts the compose placeholder (`Relay a message...` / `Relay anonymously...`).
+  - Configurable `Right-Align Relayed Messages` toggle and a linked `Show Sender Name in Bubble` toggle.
 - **Scheduled Read** (`AyuGram Preferences -> pStrikeZ Mod -> Scheduled Read`)
   - Per-account multi-rule automatic mark-as-read scheduler supporting fixed intervals, weekly schedules with multiple `HH:mm` timestamps per day, and on-startup triggers.
   - Configurable scope (all chats or selected folders, optional archived chats), automatically skips when Ghost Mode is active, and houses the manual `Read on Server` action.
 - **X / Twitter FixupX Instant View** (`AyuGram Preferences -> pStrikeZ Mod`)
-  - Opens `x.com` / `twitter.com` links via `fixupx.com` Instant View with an explicit Instant View button on link previews, automatic retry when Telegram's server is still crawling the page, and a loading toast.
+  - Opens `x.com` / `twitter.com` links via `i.fixupx.com` Instant View with an explicit Instant View button on link previews, automatic `getWebPagePreview` crawl wakeup & retry, and a loading toast.
 - **Per-Account & Archived Chats Unread Indicators Toggle**
   - Right-click any logged-in account or the main-menu `Archived Chats` button to independently hide/show unread badges and counters.
 - **Shared Regex Filter Admin Bypass**
