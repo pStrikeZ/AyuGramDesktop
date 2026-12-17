@@ -1024,11 +1024,31 @@ std::vector<Main::SendAsPeer> BuildSendAsList(
 		result.push_back(entry);
 	};
 
+	const auto mainCanSend = channel->amIn() || Data::CanSendAnything(channel);
+	if (mainCanSend) {
+		const auto beforeMain = result.size();
+		for (const auto &entry : nativeList) {
+			if (channel->amAnonymous() && entry.peer == peer->session().user()) {
+				continue;
+			}
+			pushUnique(entry);
+		}
+		if (result.size() == beforeMain) {
+			pushUnique({
+				.peer = channel->amAnonymous()
+					? static_cast<not_null<PeerData*>>(channel)
+					: static_cast<not_null<PeerData*>>(peer->session().user()),
+				.premiumRequired = false,
+			});
+		}
+	}
+
 	if (const auto altChannel = ResolveAltChannelForUi(channel)) {
 		const auto altKey = Main::SendAsKey{ altChannel, Main::SendAsType::Message };
 		altSession->sendAsPeers().refresh(altKey);
 		const auto altHasRealPremium = HasRealPremium(altSession);
 		const auto &altList = altSession->sendAsPeers().list(altKey);
+		const auto beforeAlt = result.size();
 		if (!altChannel->amAnonymous()) {
 			pushUnique({
 				.peer = altSession->user(),
@@ -1044,7 +1064,7 @@ std::vector<Main::SendAsPeer> BuildSendAsList(
 			}
 			pushUnique(entry);
 		}
-		if (result.empty()) {
+		if (result.size() == beforeAlt) {
 			pushUnique({
 				.peer = altChannel->amAnonymous()
 					? static_cast<not_null<PeerData*>>(altChannel)
@@ -1057,22 +1077,6 @@ std::vector<Main::SendAsPeer> BuildSendAsList(
 			.peer = altSession->user(),
 			.premiumRequired = false,
 		});
-	}
-
-	const auto mainCanSend = channel->amIn() || Data::CanSendAnything(channel);
-	if (mainCanSend) {
-		for (const auto &entry : nativeList) {
-			if (channel->amAnonymous() && entry.peer == peer->session().user()) {
-				continue;
-			}
-			pushUnique(entry);
-		}
-		if (nativeList.empty() && !channel->amAnonymous()) {
-			pushUnique({
-				.peer = peer->session().user(),
-				.premiumRequired = false,
-			});
-		}
 	}
 	return result;
 }
@@ -1090,22 +1094,37 @@ not_null<PeerData*> ResolveSendAsPeer(
 	if (!altSession) {
 		return Main::SendAsPeers::ResolveChosen(peer, nativeList, nativeChosen);
 	}
-	if (IsTargetChannel(channel)) {
-		if (const auto altChannel = ResolveAltChannelForUi(channel)) {
-			const auto altChosen = altSession->sendAsPeers().resolveChosen(altChannel);
-			const auto merged = BuildSendAsList(peer, nativeList);
-			for (const auto &entry : merged) {
-				if (entry.peer == altChosen) {
-					return altChosen;
-				}
-			}
-			if (altChannel->amAnonymous()) {
-				return altChannel;
+	const auto merged = BuildSendAsList(peer, nativeList);
+	const auto pickFromMerged = [&](not_null<PeerData*> preferred, not_null<Main::Session*> preferredSession) -> not_null<PeerData*> {
+		for (const auto &entry : merged) {
+			if (entry.peer == preferred) {
+				return entry.peer;
 			}
 		}
-		return altSession->user();
+		for (const auto &entry : merged) {
+			if (entry.peer->id == preferred->id) {
+				return entry.peer;
+			}
+		}
+		for (const auto &entry : merged) {
+			if (&entry.peer->session() == preferredSession) {
+				return entry.peer;
+			}
+		}
+		return merged.empty() ? preferred : merged.front().peer;
+	};
+	if (IsTargetChannel(channel)) {
+		const auto altChannel = ResolveAltChannelForUi(channel);
+		const auto preferred = altChannel
+			? altSession->sendAsPeers().resolveChosen(altChannel)
+			: static_cast<not_null<PeerData*>>(altSession->user());
+		return pickFromMerged(preferred, altSession);
 	}
-	return Main::SendAsPeers::ResolveChosen(peer, nativeList, nativeChosen);
+	const auto preferred = Main::SendAsPeers::ResolveChosen(
+		peer,
+		nativeList,
+		nativeChosen);
+	return pickFromMerged(preferred, &peer->session());
 }
 
 bool HandleSendAsSelection(

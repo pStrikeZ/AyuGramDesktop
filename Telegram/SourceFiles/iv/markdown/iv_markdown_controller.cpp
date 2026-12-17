@@ -1301,6 +1301,12 @@ void Controller::createWindow() {
 
 	_titleShadow->raise();
 	window->show();
+#ifdef Q_OS_WIN
+	window->setNativeFrame(false);
+	crl::on_main(window, [=] {
+		window->setNativeFrame(false);
+	});
+#endif // Q_OS_WIN
 }
 
 std::unique_ptr<Controller> TryOpenLocalFile(

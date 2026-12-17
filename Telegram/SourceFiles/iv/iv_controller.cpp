@@ -280,6 +280,12 @@ void Controller::createWindow() {
 
 	_container->show();
 	window->show();
+#ifdef Q_OS_WIN
+	window->setNativeFrame(false);
+	crl::on_main(window, [=] {
+		window->setNativeFrame(false);
+	});
+#endif // Q_OS_WIN
 }
 
 void Controller::createWebview(const Webview::StorageId &storageId) {
