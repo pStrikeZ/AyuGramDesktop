@@ -1198,6 +1198,11 @@ PeerId RewriteFrom(
 }
 
 bool IsRelayed(not_null<const HistoryItem*> item) {
+	const auto cfg = GetConfig();
+	if (!cfg.mainUserId
+		|| item->history()->session().userId().bare != cfg.mainUserId) {
+		return false;
+	}
 	auto &st = GetState();
 	std::lock_guard<std::mutex> lock(st.mutex);
 	return st.relayedMsgs.contains({ item->history()->peer->id.value, item->id.bare });
