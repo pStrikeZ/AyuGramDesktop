@@ -19,6 +19,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     llvm-19 \
     llvm-19-tools \
     cmake \
+    ccache \
     ninja-build \
     meson \
     pkg-config \

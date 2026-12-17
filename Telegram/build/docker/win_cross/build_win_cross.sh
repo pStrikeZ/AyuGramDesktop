@@ -79,6 +79,19 @@ if [ "$ENABLE_LTO" -eq 1 ]; then
     LTO_CMAKE_FLAG="ON"
 fi
 
+CCACHE_CMAKE_ARGS=()
+if [ -n "${CCACHE_DIR:-}" ] && command -v ccache >/dev/null 2>&1; then
+    export CCACHE_BASEDIR=/work/tdesktop
+    export CCACHE_COMPRESS=1
+    export CCACHE_COMPRESSLEVEL=6
+    export CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime
+    CCACHE_CMAKE_ARGS+=(
+        -DCMAKE_C_COMPILER_LAUNCHER=ccache
+        -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+    )
+    ccache -z || true
+fi
+
 echo "[build_win_cross] Configuring Windows ${ARCH} (${SPECIAL_TARGET}, LTO=${LTO_CMAKE_FLAG}) -> ${OUT_DIR}"
 cmake -S /work/tdesktop -B "${OUT_DIR}" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
@@ -102,10 +115,15 @@ cmake -S /work/tdesktop -B "${OUT_DIR}" -G Ninja \
     -DTDESKTOP_API_HASH="${API_HASH}" \
     -DCMAKE_JOB_POOLS="compile=${JOBS};link=1" \
     -DCMAKE_JOB_POOL_COMPILE=compile \
-    -DCMAKE_JOB_POOL_LINK=link
+    -DCMAKE_JOB_POOL_LINK=link \
+    "${CCACHE_CMAKE_ARGS[@]}"
 
 echo "[build_win_cross] Building Telegram (${ARCH}) with -j${JOBS}..."
 cmake --build "${OUT_DIR}" --target Telegram --parallel "${JOBS}"
+
+if [ -n "${CCACHE_DIR:-}" ] && command -v ccache >/dev/null 2>&1; then
+    ccache -s || true
+fi
 
 echo "[build_win_cross] Done! Verifying PE headers:"
 llvm-readobj --file-headers "${OUT_DIR}/AyuGram.exe" 2>/dev/null || \

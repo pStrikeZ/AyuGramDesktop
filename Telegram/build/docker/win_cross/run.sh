@@ -21,6 +21,16 @@ if ! docker image inspect "${IMAGE_NAME}" >/dev/null 2>&1; then
     docker build -t "${IMAGE_NAME}" "${SCRIPT_DIR}"
 fi
 
+EXTRA_DOCKER_ARGS=()
+if [ -n "${WIN_CROSS_CCACHE_DIR:-}" ]; then
+    mkdir -p "${WIN_CROSS_CCACHE_DIR}"
+    EXTRA_DOCKER_ARGS+=(
+        -v "${WIN_CROSS_CCACHE_DIR}:/ccache"
+        -e CCACHE_DIR=/ccache
+        -e CCACHE_MAXSIZE="${CCACHE_MAXSIZE:-1.5G}"
+    )
+fi
+
 exec docker run --rm \
     -u "$(id -u):$(id -g)" \
     -e HOME=/tmp \
@@ -33,6 +43,7 @@ exec docker run --rm \
     -v "${REPO_ROOT}:/work/tdesktop" \
     -v "${CACHE_DIR}:/cache" \
     -v "${CACHE_DIR}/libs:/work/Libraries" \
+    "${EXTRA_DOCKER_ARGS[@]}" \
     -w /work/tdesktop \
     "${IMAGE_NAME}" \
     "$@"

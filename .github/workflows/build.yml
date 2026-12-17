@@ -236,9 +236,20 @@ jobs:
             /tmp/win-cross-cache/nuget
           key: ${{ steps.libs_key.outputs.key }}
 
+      - name: Cache Windows ${{ matrix.arch }} ccache
+        uses: actions/cache@v6
+        with:
+          path: /tmp/win-ccache-${{ matrix.arch }}
+          key: win-ccache-${{ matrix.arch }}-lto-${{ inputs.enable_lto }}-${{ github.sha }}
+          restore-keys: |
+            win-ccache-${{ matrix.arch }}-lto-${{ inputs.enable_lto }}-
+          save-always: true
+
       - name: Build Windows ${{ matrix.arch }} AyuGram.exe
         env:
           WIN_CROSS_IMAGE: ${{ needs.prepare-win-common.outputs.win_image }}
+          WIN_CROSS_CCACHE_DIR: /tmp/win-ccache-${{ matrix.arch }}
+          CCACHE_MAXSIZE: 1.5G
           TDESKTOP_API_ID: ${{ secrets.TDESKTOP_API_ID || '2040' }}
           TDESKTOP_API_HASH: ${{ secrets.TDESKTOP_API_HASH || 'b18441a1ff607e10a989891a5462e627' }}
         run: |
@@ -315,9 +326,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: /tmp/linux-ccache
-          key: linux-ccache-${{ github.sha }}
+          key: linux-ccache-lto-${{ inputs.enable_lto }}-${{ github.sha }}
           restore-keys: |
-            linux-ccache-
+            linux-ccache-lto-${{ inputs.enable_lto }}-
           save-always: true
 
       - name: Pull upstream centos_env image

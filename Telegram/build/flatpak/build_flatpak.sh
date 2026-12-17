@@ -107,8 +107,13 @@ if [ "$BUILD_BINARY" -eq 1 ]; then
 			-e CCACHE_DIR=/ccache
 			-e CCACHE_BASEDIR=/usr/src/tdesktop
 			-e CCACHE_COMPRESS=1
+			-e CCACHE_MAXSIZE="${CCACHE_MAXSIZE:-1.5G}"
+			-e CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime
 		)
-		CMAKE_EXTRA_ARGS+=(-D "USE_CCACHE=ON")
+		CMAKE_EXTRA_ARGS+=(
+			-D "CMAKE_C_COMPILER_LAUNCHER=ccache"
+			-D "CMAKE_CXX_COMPILER_LAUNCHER=ccache"
+		)
 	fi
 	echo "[flatpak] Building AyuGram binary (${LINUX_TARGET}, Qt 6) via ${DOCKER_IMAGE}..."
 	docker run "${DOCKER_ARGS[@]}" "${DOCKER_IMAGE}" \
