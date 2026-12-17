@@ -1015,37 +1015,60 @@ std::vector<Main::SendAsPeer> BuildSendAsList(
 	}
 
 	std::vector<Main::SendAsPeer> result;
-	result.push_back({
-		.peer = altSession->user(),
-		.premiumRequired = false,
-	});
+	const auto pushUnique = [&](const Main::SendAsPeer &entry) {
+		for (const auto &existing : result) {
+			if (existing.peer->id == entry.peer->id) {
+				return;
+			}
+		}
+		result.push_back(entry);
+	};
 
 	if (const auto altChannel = ResolveAltChannelForUi(channel)) {
 		const auto altKey = Main::SendAsKey{ altChannel, Main::SendAsType::Message };
 		altSession->sendAsPeers().refresh(altKey);
 		const auto altHasRealPremium = HasRealPremium(altSession);
-		for (const auto &entry : altSession->sendAsPeers().list(altKey)) {
-			if (entry.peer == altSession->user()) {
+		const auto &altList = altSession->sendAsPeers().list(altKey);
+		if (!altChannel->amAnonymous()) {
+			pushUnique({
+				.peer = altSession->user(),
+				.premiumRequired = false,
+			});
+		}
+		for (const auto &entry : altList) {
+			if (altChannel->amAnonymous() && entry.peer == altSession->user()) {
 				continue;
 			}
 			if (entry.premiumRequired && !altHasRealPremium) {
 				continue;
 			}
-			result.push_back(entry);
+			pushUnique(entry);
 		}
+		if (result.empty()) {
+			pushUnique({
+				.peer = altChannel->amAnonymous()
+					? static_cast<not_null<PeerData*>>(altChannel)
+					: static_cast<not_null<PeerData*>>(altSession->user()),
+				.premiumRequired = false,
+			});
+		}
+	} else {
+		pushUnique({
+			.peer = altSession->user(),
+			.premiumRequired = false,
+		});
 	}
 
 	const auto mainCanSend = channel->amIn() || Data::CanSendAnything(channel);
 	if (mainCanSend) {
-		bool hasMainSelf = false;
 		for (const auto &entry : nativeList) {
-			if (entry.peer == peer->session().user()) {
-				hasMainSelf = true;
+			if (channel->amAnonymous() && entry.peer == peer->session().user()) {
+				continue;
 			}
-			result.push_back(entry);
+			pushUnique(entry);
 		}
-		if (!hasMainSelf) {
-			result.push_back({
+		if (nativeList.empty() && !channel->amAnonymous()) {
+			pushUnique({
 				.peer = peer->session().user(),
 				.premiumRequired = false,
 			});
@@ -1075,6 +1098,9 @@ not_null<PeerData*> ResolveSendAsPeer(
 				if (entry.peer == altChosen) {
 					return altChosen;
 				}
+			}
+			if (altChannel->amAnonymous()) {
+				return altChannel;
 			}
 		}
 		return altSession->user();
