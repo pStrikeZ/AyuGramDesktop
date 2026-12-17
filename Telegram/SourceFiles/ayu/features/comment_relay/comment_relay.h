@@ -31,6 +31,10 @@ namespace Main {
 struct SendAsPeer;
 } // namespace Main
 
+namespace MTP {
+class Error;
+} // namespace MTP
+
 namespace Media::Encode {
 struct VideoSource;
 } // namespace Media::Encode
@@ -43,8 +47,6 @@ namespace CommentRelay {
 
 struct Config {
 	bool enabled = true;
-	bool onlyJoinToSend = true;
-	bool skipAdminGroups = true;
 	bool rightAlignRelayed = true;
 	bool showAltNameInBubble = true;
 	QVector<uint64> excludedUserIds;
@@ -72,6 +74,12 @@ void SetConfig(const Config &cfg);
 [[nodiscard]] bool AccountNeedsJoin(
 	not_null<PeerData*> targetPeer,
 	not_null<PeerData*> sendAsPeer);
+[[nodiscard]] bool IsAccountAnonymousAdmin(
+	not_null<PeerData*> targetPeer,
+	not_null<PeerData*> sendAsPeer);
+[[nodiscard]] bool IsActiveSenderAnonymous(
+	ChannelData *channel,
+	MsgId topicRootId = 0);
 void JoinAsAccount(
 	not_null<ChannelData*> mainChannel,
 	not_null<PeerData*> sendAsPeer,
@@ -117,6 +125,11 @@ void JoinAsAccount(
 [[nodiscard]] bool TryRelayReaction(
 	not_null<HistoryItem*> item,
 	bool addToRecent);
+[[nodiscard]] bool TryRelayBotCallback(
+	not_null<HistoryItem*> item,
+	const QByteArray &data,
+	Fn<void(const MTPmessages_BotCallbackAnswer &)> done,
+	Fn<void(const MTP::Error &)> fail);
 [[nodiscard]] bool TryRelayMessage(Api::MessageToSend &message);
 
 [[nodiscard]] bool TryRelaySendFiles(

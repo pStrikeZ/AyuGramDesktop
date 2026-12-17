@@ -3553,7 +3553,11 @@ void ComposeControls::updateFieldPlaceholder() {
 			} else if (CommentRelay::ShouldBypassJoinToSend(
 					channel,
 					_topicRootId ? _topicRootId : topicRootId)) {
-				return tr::ayu_CommentRelayPlaceholder();
+				return CommentRelay::IsActiveSenderAnonymous(
+						channel,
+						_topicRootId ? _topicRootId : topicRootId)
+					? tr::ayu_CommentRelayPlaceholderAnonymous()
+					: tr::ayu_CommentRelayPlaceholder();
 			} else if (channel->isBroadcast()) {
 				return session().data().notifySettings().silentPosts(channel)
 					? tr::lng_broadcast_silent_ph()

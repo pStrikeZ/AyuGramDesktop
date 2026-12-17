@@ -168,6 +168,7 @@ void AyuLanguage::applyBuiltinTranslations() {
 	apply("ayu_CommentRelayStatusLogs", "状态与日志", "狀態與日誌");
 	apply("ayu_CommentRelayViewLogs", "查看最近简化日志", "檢視最近簡化日誌");
 	apply("ayu_CommentRelayPlaceholder", "通过小号代发消息...", "透過副帳號代發訊息...");
+	apply("ayu_CommentRelayPlaceholderAnonymous", "通过小号匿名代发...", "透過副帳號匿名代發...");
 	apply("ayu_CommentRelayJoinAsAlt", "使用小号加入讨论群", "使用副帳號加入討論群");
 	apply("ayu_CommentRelayApplyToJoinAsAlt", "使用小号申请加入讨论群", "使用副帳號申請加入討論群");
 	apply("ayu_EnableUnreadIndicators", "开启未读角标", "開啟未讀角標");

@@ -146,8 +146,6 @@ void LoadConfigLocked(State &st, bool force) {
 	const auto obj = doc.object();
 	Config c;
 	c.enabled = obj.value(u"enabled"_q).toBool(true);
-	c.onlyJoinToSend = obj.value(u"only_join_to_send"_q).toBool(true);
-	c.skipAdminGroups = obj.value(u"skip_admin_groups"_q).toBool(true);
 	c.rightAlignRelayed = obj.value(u"right_align_relayed"_q).toBool(true);
 	c.showAltNameInBubble = obj.value(u"show_alt_name"_q).toBool(true);
 	for (const auto &v : obj.value(u"excluded_user_ids"_q).toArray()) {
@@ -205,8 +203,6 @@ void SaveConfigLocked(State &st) {
 	QDir().mkpath(QFileInfo(path).absolutePath());
 	QJsonObject obj;
 	obj.insert(u"enabled"_q, st.cfg.enabled);
-	obj.insert(u"only_join_to_send"_q, st.cfg.onlyJoinToSend);
-	obj.insert(u"skip_admin_groups"_q, st.cfg.skipAdminGroups);
 	obj.insert(u"right_align_relayed"_q, st.cfg.rightAlignRelayed);
 	obj.insert(u"show_alt_name"_q, st.cfg.showAltNameInBubble);
 	QJsonArray excluded;
@@ -698,29 +694,6 @@ bool IsSupportedChannel(ChannelData *channel, const Config &cfg) {
 	return false;
 }
 
-bool IsViewerAdmin(ChannelData *channel, MsgId topicRootId) {
-	if (channel->amCreator() || channel->hasAdminRights()) {
-		return true;
-	}
-	if (const auto linked = channel->discussionLink()) {
-		if (linked->amCreator() || linked->hasAdminRights()) {
-			return true;
-		}
-	}
-	if (topicRootId > 0) {
-		if (const auto rootItem = channel->owner().message(channel->id, topicRootId)) {
-			if (const auto fwd = rootItem->Get<HistoryMessageForwarded>()) {
-				if (const auto origCh = fwd->savedFromPeer ? fwd->savedFromPeer->asChannel() : nullptr) {
-					if (origCh->amCreator() || origCh->hasAdminRights()) {
-						return true;
-					}
-				}
-			}
-		}
-	}
-	return false;
-}
-
 uint64 ResolveActiveSenderUserId(
 		ChannelData *channel,
 		MsgId topicRootId,
@@ -750,17 +723,6 @@ uint64 ResolveActiveSenderUserId(
 	}
 
 	if (viewerCanSend) {
-		if (cfg.skipAdminGroups && IsViewerAdmin(channel, topicRootId)) {
-			return viewerUid;
-		}
-		if (cfg.onlyJoinToSend || channel->isBroadcast()) {
-			return viewerUid;
-		}
-		for (const auto s : ListEligibleSessions(cfg, viewerUid)) {
-			if (s != viewerSession && CanSessionSendInChannel(s, channel)) {
-				return s->userId().bare;
-			}
-		}
 		return viewerUid;
 	}
 
@@ -1080,6 +1042,38 @@ bool AccountNeedsJoin(
 		&& (altCh->joinToWrite() || !Data::CanSendAnything(altCh));
 }
 
+bool IsAccountAnonymousAdmin(
+		not_null<PeerData*> targetPeer,
+		not_null<PeerData*> sendAsPeer) {
+	const auto channel = targetPeer->asChannel();
+	if (!channel || !channel->isMegagroup()) {
+		return false;
+	}
+	const auto session = &sendAsPeer->session();
+	if (session == &channel->session()) {
+		return channel->amAnonymous();
+	}
+	const auto altCh = session->data().channelLoaded(peerToChannel(channel->id));
+	return altCh && altCh->amAnonymous();
+}
+
+bool IsActiveSenderAnonymous(ChannelData *channel, MsgId topicRootId) {
+	if (!channel || !channel->isMegagroup()) {
+		return false;
+	}
+	const auto cfg = GetConfig();
+	const auto activeUid = ResolveActiveSenderUserId(channel, topicRootId, cfg);
+	if (!activeUid || activeUid == channel->session().userId().bare) {
+		return channel->amAnonymous();
+	}
+	const auto altSession = getSession(static_cast<ID>(activeUid));
+	if (!altSession) {
+		return false;
+	}
+	const auto altCh = altSession->data().channelLoaded(peerToChannel(channel->id));
+	return altCh && altCh->amAnonymous();
+}
+
 void JoinAsAccount(
 		not_null<ChannelData*> mainChannel,
 		not_null<PeerData*> sendAsPeer,
@@ -1185,20 +1179,15 @@ std::vector<Main::SendAsPeer> BuildSendAsList(
 	// Current viewer account first.
 	const auto viewerCanSend = CanSessionSendInChannel(viewerSession, channel);
 	if (viewerCanSend) {
-		const auto beforeViewer = result.size();
+		pushUnique({
+			.peer = viewerSession->user(),
+			.premiumRequired = false,
+		});
 		for (const auto &entry : nativeList) {
-			if (channel->amAnonymous() && entry.peer == viewerSession->user()) {
+			if (channel->amAnonymous() && entry.peer == channel) {
 				continue;
 			}
 			pushUnique(entry);
-		}
-		if (result.size() == beforeViewer) {
-			pushUnique({
-				.peer = channel->amAnonymous()
-					? static_cast<not_null<PeerData*>>(channel)
-					: static_cast<not_null<PeerData*>>(viewerSession->user()),
-				.premiumRequired = false,
-			});
 		}
 	} else if (channel->isMegagroup()) {
 		pushUnique({
@@ -1225,29 +1214,18 @@ std::vector<Main::SendAsPeer> BuildSendAsList(
 			altSession->sendAsPeers().refresh(altKey);
 			const auto altHasRealPremium = HasRealPremium(altSession);
 			const auto &altList = altSession->sendAsPeers().list(altKey);
-			const auto beforeAlt = result.size();
-			if (!altChannel->amAnonymous()) {
-				pushUnique({
-					.peer = altSession->user(),
-					.premiumRequired = false,
-				});
-			}
+			pushUnique({
+				.peer = altSession->user(),
+				.premiumRequired = false,
+			});
 			for (const auto &entry : altList) {
-				if (altChannel->amAnonymous() && entry.peer == altSession->user()) {
+				if (altChannel->amAnonymous() && entry.peer == altChannel) {
 					continue;
 				}
 				if (entry.premiumRequired && !altHasRealPremium) {
 					continue;
 				}
 				pushUnique(entry);
-			}
-			if (result.size() == beforeAlt) {
-				pushUnique({
-					.peer = altChannel->amAnonymous()
-						? static_cast<not_null<PeerData*>>(altChannel)
-						: static_cast<not_null<PeerData*>>(altSession->user()),
-					.premiumRequired = false,
-				});
 			}
 		} else if (channel->isMegagroup()) {
 			const auto isPublicGroup = !PublicUsername(channel).isEmpty();
@@ -1305,16 +1283,22 @@ not_null<PeerData*> ResolveSendAsPeer(
 	if (activeUid && activeUid != viewerUid) {
 		if (const auto altSession = getSession(static_cast<ID>(activeUid))) {
 			const auto altChannel = altSession->data().channelLoaded(peerToChannel(channel->id));
-			const auto preferred = (altChannel && CheckAltChannel(altChannel, false) == AltChatState::Ok)
+			auto preferred = (altChannel && CheckAltChannel(altChannel, false) == AltChatState::Ok)
 				? altSession->sendAsPeers().resolveChosen(altChannel)
 				: static_cast<not_null<PeerData*>>(altSession->user());
+			if (altChannel && altChannel->amAnonymous() && preferred == altChannel) {
+				preferred = altSession->user();
+			}
 			return pickFromMerged(preferred, altSession);
 		}
 	}
-	const auto preferred = Main::SendAsPeers::ResolveChosen(
+	auto preferred = Main::SendAsPeers::ResolveChosen(
 		peer,
 		nativeList,
 		nativeChosen);
+	if (channel->amAnonymous() && preferred == channel) {
+		preferred = viewerSession->user();
+	}
 	return pickFromMerged(preferred, viewerSession);
 }
 
@@ -1338,7 +1322,10 @@ bool HandleSendAsSelection(
 	if (isOtherAccount) {
 		if (const auto altChannel = chosenSession->data().channelLoaded(peerToChannel(channel->id));
 				altChannel && CheckAltChannel(altChannel, false) == AltChatState::Ok) {
-			chosenSession->sendAsPeers().saveChosen(altChannel, chosen);
+			const auto actualChosen = (altChannel->amAnonymous() && chosen == chosenSession->user())
+				? static_cast<not_null<PeerData*>>(altChannel)
+				: chosen;
+			chosenSession->sendAsPeers().saveChosen(altChannel, actualChosen);
 		}
 		return true;
 	}
@@ -1551,6 +1538,47 @@ bool TryRelayReaction(not_null<HistoryItem*> item, bool addToRecent) {
 		u"代发 Reaction"_q,
 		[=](not_null<Main::Session*> altSession, not_null<ChannelData*> altChannel) {
 			SendReactionViaAlt(altSession, altChannel, msgId, chosen, addToRecent);
+		});
+}
+
+bool TryRelayBotCallback(
+		not_null<HistoryItem*> item,
+		const QByteArray &data,
+		Fn<void(const MTPmessages_BotCallbackAnswer &)> done,
+		Fn<void(const MTP::Error &)> fail) {
+	const auto channel = item->history()->peer->asChannel();
+	const auto topicRootId = item->topicRootId();
+	if (!ShouldBypassJoinToSend(channel, topicRootId)) {
+		return false;
+	}
+	const auto msgId = item->id;
+	return WithAltChannel(
+		channel,
+		topicRootId,
+		u"代点 Bot 按钮 #%1"_q.arg(msgId.bare),
+		[=](not_null<Main::Session*> altSession, not_null<ChannelData*> altChannel) {
+			using Flag = MTPmessages_GetBotCallbackAnswer::Flag;
+			const auto flags = data.isEmpty() ? Flag(0) : Flag::f_data;
+			altSession->api().request(MTPmessages_GetBotCallbackAnswer(
+				MTP_flags(flags),
+				altChannel->input(),
+				MTP_int(msgId.bare),
+				MTP_bytes(data),
+				MTP_inputCheckPasswordEmpty()
+			)).done([=](const MTPmessages_BotCallbackAnswer &result) {
+				if (done) {
+					done(result);
+				}
+			}).fail([=](const MTP::Error &error) {
+				if (fail) {
+					fail(error);
+				}
+			}).send();
+		},
+		[=](const QString &err) {
+			if (fail) {
+				fail(MTP::Error::Local(err, err));
+			}
 		});
 }
 

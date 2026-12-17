@@ -141,16 +141,6 @@ void BuildContent(SectionBuilder &builder) {
 		tr::ayu_CommentRelayEnable(),
 		curCfg.enabled,
 		[](CommentRelay::Config &c, bool v) { c.enabled = v; });
-	addToggle(
-		u"ayu/relay_only_join_to_send"_q,
-		tr::ayu_CommentRelayOnlyJoinToSend(),
-		curCfg.onlyJoinToSend,
-		[](CommentRelay::Config &c, bool v) { c.onlyJoinToSend = v; });
-	addToggle(
-		u"ayu/relay_skip_admin"_q,
-		tr::ayu_CommentRelaySkipAdmin(),
-		curCfg.skipAdminGroups,
-		[](CommentRelay::Config &c, bool v) { c.skipAdminGroups = v; });
 	const auto rightAlignBtn = addToggle(
 		u"ayu/relay_right_align"_q,
 		tr::ayu_CommentRelayRightAlign(),

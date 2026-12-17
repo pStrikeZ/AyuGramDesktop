@@ -50,6 +50,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QClipboard>
 
 // AyuGram includes
+#include "ayu/features/comment_relay/comment_relay.h"
 #include "ayu/utils/telegram_helpers.h"
 
 
@@ -175,6 +176,16 @@ void SendBotCallbackData(
 			owner->requestItemRepaint(item);
 		}
 	};
+	if (!ephemeralId
+		&& !isGame
+		&& !withPassword
+		&& CommentRelay::TryRelayBotCallback(item, sendData, handleDone, handleFail)) {
+		session->changes().messageUpdated(
+			item,
+			Data::MessageUpdate::Flag::BotCallbackSent
+		);
+		return;
+	}
 	button->requestId = ephemeralId
 		? api->request(MTPephemeral_GetCallbackAnswer(
 			MTP_flags(sendData.isEmpty()

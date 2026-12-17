@@ -149,6 +149,12 @@ std::unique_ptr<Row> ListController::createRow(
 			: tr::lng_profile_join_group(tr::now));
 		return result;
 	}
+	if (_targetPeer
+		&& sendAsPeer.peer->isUser()
+		&& CommentRelay::IsAccountAnonymousAdmin(_targetPeer, sendAsPeer.peer)) {
+		result->setCustomStatus(tr::lng_send_as_anonymous_admin(tr::now));
+		return result;
+	}
 	const auto hasMultipleAccounts = _targetPeer
 		&& CommentRelay::IsActive()
 		&& ranges::any_of(_list, [&](const Main::SendAsPeer &entry) {

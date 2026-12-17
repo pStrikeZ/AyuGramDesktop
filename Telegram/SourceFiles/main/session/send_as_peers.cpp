@@ -128,6 +128,9 @@ void SendAsPeers::saveChosen(
 	if (CommentRelay::HandleSendAsSelection(peer, chosen)) {
 		return;
 	}
+	if (peer->amAnonymous() && chosen == peer->session().user()) {
+		chosen = peer;
+	}
 	peer->session().api().request(MTPmessages_SaveDefaultSendAs(
 		peer->input(),
 		chosen->input()
