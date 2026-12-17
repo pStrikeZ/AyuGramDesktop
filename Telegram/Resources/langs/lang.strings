@@ -10071,8 +10071,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_CommentRelayAutoComments" = "Auto-Cover Public Comments";
 "ayu_CommentRelayOnlyJoinToSend" = "Only When Join Required";
 "ayu_CommentRelaySkipAdmin" = "Skip Managed Groups";
-"ayu_CommentRelayOnlyRightInComments" = "Right-Align Only in Comments";
-"ayu_CommentRelayShowAltName" = "Show Relay Account Name";
+"ayu_CommentRelayRightAlign" = "Right-Align Relayed Messages";
+"ayu_CommentRelayShowAltName" = "Show Sender Name in Bubble";
+"ayu_CommentRelayCurrentAccount" = "Current Account";
+"ayu_CommentRelayExcludedAccounts" = "Excluded Accounts";
+"ayu_CommentRelayExcludedNone" = "None";
+"ayu_CommentRelayJoinConfirm" = "Join {chat} as {user}?";
+"ayu_CommentRelayApplyJoinConfirm" = "Apply to join {chat} as {user}?";
 "ayu_CommentRelayMarkSection" = "Relay Mark";
 "ayu_CommentRelayMarkButton" = "Relayed Message Mark";
 "ayu_CommentRelayMarkPrompt" = "Relayed message mark (leave empty to hide)";

@@ -13,11 +13,12 @@
 #include "main/main_session.h"
 #include "settings/settings_builder.h"
 #include "settings/settings_common.h"
+#include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
 #include "ui/boxes/confirm_box.h"
-#include "ui/boxes/single_choice_box.h"
 #include "ui/widgets/buttons.h"
+#include "ui/widgets/checkbox.h"
 #include "ui/wrap/vertical_layout.h"
 #include "window/window_session_controller.h"
 
@@ -34,7 +35,6 @@ struct AccountChoice {
 
 std::vector<AccountChoice> ListAccountChoices() {
 	std::vector<AccountChoice> out;
-	out.push_back({ 0, tr::ayu_CommentRelayNotSelectedDisabled(tr::now) });
 	for (const auto &[index, account] : Core::App().domain().accounts()) {
 		if (const auto session = account->maybeSession()) {
 			const auto self = session->user();
@@ -50,69 +50,62 @@ std::vector<AccountChoice> ListAccountChoices() {
 	return out;
 }
 
-QString AccountLabelFor(uint64 userId) {
-	if (!userId) {
-		return tr::ayu_CommentRelayNotSelected(tr::now);
-	}
-	for (const auto &c : ListAccountChoices()) {
-		if (c.userId == userId) {
-			return c.label;
-		}
-	}
-	return tr::ayu_CommentRelayNotLoggedIn(
-		tr::now,
-		lt_item,
-		QString::number(userId));
-}
-
-void BuildAccountPicker(
-		SectionBuilder &builder,
-		const QString &id,
-		rpl::producer<QString> title,
-		bool isMain) {
+void BuildExcludedAccountsPicker(SectionBuilder &builder) {
 	auto currentLabel = rpl::single(rpl::empty)
 		| rpl::then(CommentRelay::ConfigUpdates())
 		| rpl::map([=] {
 			const auto cfg = CommentRelay::GetConfig();
-			return AccountLabelFor(isMain ? cfg.mainUserId : cfg.altUserId);
+			if (cfg.excludedUserIds.isEmpty()) {
+				return tr::ayu_CommentRelayExcludedNone(tr::now);
+			}
+			return QString::number(cfg.excludedUserIds.size());
 		});
 
 	const auto controller = builder.controller();
 	builder.addButton({
-		.id = id,
-		.title = rpl::duplicate(title),
+		.id = u"ayu/relay_excluded_accounts"_q,
+		.title = tr::ayu_CommentRelayExcludedAccounts(),
 		.st = &st::settingsButtonNoIcon,
 		.label = std::move(currentLabel),
 		.onClick = [=] {
 			const auto choices = ListAccountChoices();
-			std::vector<QString> labels;
-			labels.reserve(choices.size());
-			const auto cfg = CommentRelay::GetConfig();
-			const auto cur = isMain ? cfg.mainUserId : cfg.altUserId;
-			int initial = 0;
-			for (int i = 0; i < int(choices.size()); ++i) {
-				labels.push_back(choices[i].label);
-				if (choices[i].userId == cur) {
-					initial = i;
-				}
-			}
 			controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-				SingleChoiceBox(box, {
-					.title = rpl::duplicate(title),
-					.options = labels,
-					.initialSelection = initial,
-					.callback = [=](int idx) {
-						if (idx < 0 || idx >= int(choices.size())) {
-							return;
-						}
-						auto next = CommentRelay::GetConfig();
-						if (isMain) {
-							next.mainUserId = choices[idx].userId;
+				box->setTitle(tr::ayu_CommentRelayExcludedAccounts());
+				const auto cfg = CommentRelay::GetConfig();
+				const auto selected = box->lifetime().make_state<QVector<uint64>>(
+					cfg.excludedUserIds);
+				for (const auto &choice : choices) {
+					const auto checked = selected->contains(choice.userId);
+					const auto cb = box->addRow(
+						object_ptr<Ui::Checkbox>(
+							box,
+							choice.label,
+							checked,
+							st::defaultBoxCheckbox),
+						style::margins(
+							st::boxRowPadding.left(),
+							st::defaultVerticalListSkip,
+							st::boxRowPadding.right(),
+							st::defaultVerticalListSkip));
+					cb->checkedChanges(
+					) | rpl::on_next([=](bool isChecked) {
+						if (isChecked) {
+							if (!selected->contains(choice.userId)) {
+								selected->push_back(choice.userId);
+							}
 						} else {
-							next.altUserId = choices[idx].userId;
+							selected->removeAll(choice.userId);
 						}
-						CommentRelay::SetConfig(next);
-					},
+					}, cb->lifetime());
+				}
+				box->addButton(tr::lng_settings_save(), [=] {
+					auto next = CommentRelay::GetConfig();
+					next.excludedUserIds = *selected;
+					CommentRelay::SetConfig(next);
+					box->closeBox();
+				});
+				box->addButton(tr::lng_cancel(), [=] {
+					box->closeBox();
 				});
 			}));
 		},
@@ -121,32 +114,26 @@ void BuildAccountPicker(
 
 void BuildContent(SectionBuilder &builder) {
 	builder.addSkip();
-	builder.addSubsectionTitle(tr::ayu_CommentRelayAccounts());
-	BuildAccountPicker(builder, u"ayu/relay_main"_q, tr::ayu_CommentRelayMainAccount(), true);
-	BuildAccountPicker(builder, u"ayu/relay_alt"_q, tr::ayu_CommentRelayAltAccount(), false);
-
-	builder.addSkip();
-	builder.addDivider();
-	builder.addSkip();
-
 	builder.addSubsectionTitle(tr::ayu_CommentRelaySwitches());
 	const auto addToggle = [&](
 			const QString &id,
 			rpl::producer<QString> title,
 			bool initial,
-			Fn<void(CommentRelay::Config &, bool)> setter) {
-		if (const auto btn = builder.addButton({
+			Fn<void(CommentRelay::Config &, bool)> setter) -> Ui::SettingsButton* {
+		const auto btn = builder.addButton({
 			.id = id,
 			.title = std::move(title),
 			.st = &st::settingsButtonNoIcon,
 			.toggled = rpl::single(initial),
-		})) {
+		});
+		if (btn) {
 			btn->toggledValue() | rpl::on_next([=](bool v) {
 				auto cfg = CommentRelay::GetConfig();
 				setter(cfg, v);
 				CommentRelay::SetConfig(cfg);
 			}, btn->lifetime());
 		}
+		return btn;
 	};
 	const auto curCfg = CommentRelay::GetConfig();
 	addToggle(
@@ -164,16 +151,30 @@ void BuildContent(SectionBuilder &builder) {
 		tr::ayu_CommentRelaySkipAdmin(),
 		curCfg.skipAdminGroups,
 		[](CommentRelay::Config &c, bool v) { c.skipAdminGroups = v; });
-	addToggle(
-		u"ayu/relay_only_right_in_comments"_q,
-		tr::ayu_CommentRelayOnlyRightInComments(),
-		curCfg.onlyRightInComments,
-		[](CommentRelay::Config &c, bool v) { c.onlyRightInComments = v; });
-	addToggle(
+	const auto rightAlignBtn = addToggle(
+		u"ayu/relay_right_align"_q,
+		tr::ayu_CommentRelayRightAlign(),
+		curCfg.rightAlignRelayed,
+		[](CommentRelay::Config &c, bool v) { c.rightAlignRelayed = v; });
+	const auto showNameBtn = addToggle(
 		u"ayu/relay_show_alt_name"_q,
 		tr::ayu_CommentRelayShowAltName(),
 		curCfg.showAltNameInBubble,
 		[](CommentRelay::Config &c, bool v) { c.showAltNameInBubble = v; });
+	if (rightAlignBtn && showNameBtn) {
+		showNameBtn->setDisabled(!curCfg.rightAlignRelayed);
+		rightAlignBtn->toggledValue(
+		) | rpl::on_next([=](bool enabled) {
+			showNameBtn->setDisabled(!enabled);
+		}, showNameBtn->lifetime());
+	}
+
+	builder.addSkip();
+	builder.addDivider();
+	builder.addSkip();
+
+	builder.addSubsectionTitle(tr::ayu_CommentRelayAccounts());
+	BuildExcludedAccountsPicker(builder);
 
 	builder.addSkip();
 	builder.addDivider();

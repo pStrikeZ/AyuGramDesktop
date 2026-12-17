@@ -43,6 +43,11 @@ void ChooseSendAsBox(
 	not_null<PeerData*> chosen,
 	Fn<bool(not_null<PeerData*>)> done);
 
+void ShowSendAsBoxForPeer(
+	not_null<PeerData*> peer,
+	const style::ChooseSendAs &st,
+	std::shared_ptr<ChatHelpers::Show> show);
+
 void SetupSendAsButton(
 	not_null<SendAsButton*> button,
 	const style::ChooseSendAs &st,

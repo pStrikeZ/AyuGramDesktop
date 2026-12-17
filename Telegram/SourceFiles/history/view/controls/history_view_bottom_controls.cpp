@@ -42,6 +42,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/ayu_settings.h"
 #include "ayu/features/comment_relay/comment_relay.h"
 #include "ayu/utils/telegram_helpers.h"
+#include "ui/chat/choose_send_as.h"
 
 
 namespace HistoryView {
@@ -306,6 +307,14 @@ void BottomControls::setupButtons() {
 		});
 		_joinChannel->setClickedCallback([=] {
 			const auto show = _controller->uiShow();
+			if (const auto channel = _peer ? _peer->asChannel() : nullptr;
+					channel
+					&& channel->isMegagroup()
+					&& CommentRelay::ShouldShowMergedSendAs(channel)
+					&& CommentRelay::AllAccountsNeedJoin(channel)) {
+				Ui::ShowSendAsBoxForPeer(channel, st::defaultChooseSendAs, show);
+				return;
+			}
 			if (!HandleChannelBarClick(_joinChannel.get(), _history, show)) {
 				_actionRequests.fire(BottomControlsAction::JoinChannel);
 			}
@@ -338,14 +347,12 @@ void BottomControls::setupButtons() {
 			const auto channel = _peer ? _peer->asChannel() : nullptr;
 			if (channel
 				&& !channel->amIn()
-				&& CommentRelay::AltNeedsJoinGroup(channel)) {
-				CommentRelay::JoinAltChannel(
+				&& CommentRelay::ShouldShowMergedSendAs(channel)
+				&& CommentRelay::AllAccountsNeedJoin(channel)) {
+				Ui::ShowSendAsBoxForPeer(
 					channel,
-					0,
-					crl::guard(this, [=] {
-						refreshJoinGroupText();
-						updateControlsVisibility();
-					}));
+					st::defaultChooseSendAs,
+					_controller->uiShow());
 				return;
 			}
 			_actionRequests.fire(BottomControlsAction::JoinGroup);
@@ -510,22 +517,20 @@ void BottomControls::setupPeerUpdates() {
 		refreshMuteUnmuteText();
 		updateControlsVisibility();
 	}, lifetime());
-	if (_mode == BottomControlsMode::Replies) {
-		if (const auto channel = _peer->asChannel()) {
-			CommentRelay::AltNeedsJoinGroup(
-				channel,
-				0,
-				crl::guard(this, [=] {
-					refreshJoinGroupText();
-					updateControlsVisibility();
-				}));
-		}
-		CommentRelay::ConfigUpdates(
-		) | rpl::on_next([=] {
-			refreshJoinGroupText();
-			updateControlsVisibility();
-		}, lifetime());
+	if (const auto channel = _peer->asChannel()) {
+		CommentRelay::AllAccountsNeedJoin(
+			channel,
+			0,
+			crl::guard(this, [=] {
+				refreshJoinGroupText();
+				updateControlsVisibility();
+			}));
 	}
+	CommentRelay::ConfigUpdates(
+	) | rpl::on_next([=] {
+		refreshJoinGroupText();
+		updateControlsVisibility();
+	}, lifetime());
 }
 
 void BottomControls::refreshJoinChannelText() {
@@ -542,18 +547,11 @@ void BottomControls::refreshJoinGroupText() {
 		return;
 	}
 	if (const auto channel = _peer->asChannel()) {
-		if (!channel->amIn() && CommentRelay::AltNeedsJoinGroup(channel)) {
-			_joinGroup->setText(Ui::Text::Upper(
-				(channel->requestToJoin() && !channel->amCreator())
-					? tr::ayu_CommentRelayApplyToJoinAsAlt(tr::now)
-					: tr::ayu_CommentRelayJoinAsAlt(tr::now)));
-		} else {
-			_joinGroup->setText(Ui::Text::Upper(channel->isBroadcast()
-				? tr::lng_profile_join_channel(tr::now)
-				: (channel->requestToJoin() && !channel->amCreator())
-				? tr::lng_profile_apply_to_join_group(tr::now)
-				: tr::lng_profile_join_group(tr::now)));
-		}
+		_joinGroup->setText(Ui::Text::Upper(channel->isBroadcast()
+			? tr::lng_profile_join_channel(tr::now)
+			: (channel->requestToJoin() && !channel->amCreator())
+			? tr::lng_profile_apply_to_join_group(tr::now)
+			: tr::lng_profile_join_group(tr::now)));
 	}
 	_canSendTexts = !isJoinGroup();
 }
@@ -659,6 +657,11 @@ bool BottomControls::isJoinChannel() const {
 		return false;
 	}
 	if (const auto channel = _peer->asChannel()) {
+		if (channel->isMegagroup()
+			&& !channel->amIn()
+			&& CommentRelay::ShouldBypassJoinToSend(channel)) {
+			return false;
+		}
 		return !channel->amIn() && !channel->isMonoforum();
 	}
 	return false;
@@ -678,7 +681,7 @@ bool BottomControls::isJoinGroup() const {
 	if (!channel->amIn()
 		&& !canSend
 		&& CommentRelay::ShouldBypassJoinToSend(channel)) {
-		return CommentRelay::AltNeedsJoinGroup(channel);
+		return false;
 	}
 	return !channel->amIn() && !canSend;
 }
@@ -693,7 +696,9 @@ bool BottomControls::isMuteUnmutePeer() const {
 	if (_mode != BottomControlsMode::History) {
 		return false;
 	}
-	return (_peer->isBroadcast() && !_peer->asChannel()->canPostMessages())
+	return (_peer->isBroadcast()
+			&& !_peer->asChannel()->canPostMessages()
+			&& !CommentRelay::ShouldBypassJoinToSend(_peer->asChannel()))
 		|| (_peer->isGigagroup() && !Data::CanSendAnything(_peer))
 		|| _peer->isRepliesChat()
 		|| _peer->isVerifyCodes();

@@ -43,14 +43,12 @@ namespace CommentRelay {
 
 struct Config {
 	bool enabled = true;
-	uint64 mainUserId = 0;
-	uint64 altUserId = 0;
 	bool onlyJoinToSend = true;
 	bool skipAdminGroups = true;
-	bool onlyRightInComments = true;
+	bool rightAlignRelayed = true;
 	bool showAltNameInBubble = true;
-	std::map<uint64, bool> chatMode;
-	QVector<uint64> groups;
+	QVector<uint64> excludedUserIds;
+	std::map<std::pair<uint64, uint64>, uint64> chatAccount;
 	QVector<uint64> excludeGroups;
 };
 
@@ -67,12 +65,16 @@ void SetConfig(const Config &cfg);
 	ChannelData *mainChannel,
 	MsgId topicRootId = 0,
 	Fn<void()> onResolved = nullptr);
-[[nodiscard]] bool AltNeedsJoinGroup(
+[[nodiscard]] bool AllAccountsNeedJoin(
 	ChannelData *mainChannel,
 	MsgId topicRootId = 0,
 	Fn<void()> onStateChanged = nullptr);
-void JoinAltChannel(
+[[nodiscard]] bool AccountNeedsJoin(
+	not_null<PeerData*> targetPeer,
+	not_null<PeerData*> sendAsPeer);
+void JoinAsAccount(
 	not_null<ChannelData*> mainChannel,
+	not_null<PeerData*> sendAsPeer,
 	MsgId topicRootId = 0,
 	Fn<void()> onDone = nullptr);
 
@@ -100,9 +102,7 @@ void JoinAltChannel(
 	MsgId id,
 	PeerId rawFrom);
 [[nodiscard]] bool IsRelayed(not_null<const HistoryItem*> item);
-[[nodiscard]] bool ShouldRightAlign(
-	not_null<const HistoryItem*> item,
-	bool isRepliesContext);
+[[nodiscard]] bool ShouldRightAlign(not_null<const HistoryItem*> item);
 [[nodiscard]] bool ShouldShowAltName(not_null<const HistoryItem*> item);
 [[nodiscard]] bool ApplyAltReactions(
 	not_null<HistoryItem*> item,

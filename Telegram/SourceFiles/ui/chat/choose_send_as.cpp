@@ -28,7 +28,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // AyuGram includes
 #include "ayu/features/comment_relay/comment_relay.h"
 #include "base/flat_set.h"
+#include "data/data_user.h"
 #include "main/main_account.h"
+#include "ui/boxes/confirm_box.h"
 
 
 namespace Ui {
@@ -58,7 +60,8 @@ class ListController final : public PeerListController {
 public:
 	ListController(
 		std::vector<Main::SendAsPeer> list,
-		not_null<PeerData*> selected);
+		not_null<PeerData*> selected,
+		PeerData *targetPeer = nullptr);
 
 	Main::Session &session() const override;
 	void prepare() override;
@@ -71,6 +74,7 @@ private:
 
 	std::vector<Main::SendAsPeer> _list;
 	not_null<PeerData*> _selected;
+	PeerData *_targetPeer = nullptr;
 	rpl::event_stream<not_null<PeerData*>> _clicked;
 
 };
@@ -111,10 +115,12 @@ int Row::paintNameIconGetWidth(
 
 ListController::ListController(
 	std::vector<Main::SendAsPeer> list,
-	not_null<PeerData*> selected)
+	not_null<PeerData*> selected,
+	PeerData *targetPeer)
 : PeerListController()
 , _list(std::move(list))
-, _selected(selected) {
+, _selected(selected)
+, _targetPeer(targetPeer) {
 	Data::AmPremiumValue(
 		&selected->session()
 	) | rpl::skip(1) | rpl::on_next([=] {
@@ -133,17 +139,26 @@ Main::Session &ListController::session() const {
 std::unique_ptr<Row> ListController::createRow(
 		const Main::SendAsPeer &sendAsPeer) {
 	auto result = std::make_unique<Row>(sendAsPeer);
-	const auto relayCfg = CommentRelay::GetConfig();
-	const auto hasRelayAccounts = CommentRelay::IsActive()
+	const auto targetChannel = _targetPeer ? _targetPeer->asChannel() : nullptr;
+	if (_targetPeer && CommentRelay::AccountNeedsJoin(_targetPeer, sendAsPeer.peer)) {
+		const auto apply = targetChannel
+			&& targetChannel->requestToJoin()
+			&& !targetChannel->amCreator();
+		result->setCustomStatus(apply
+			? tr::lng_profile_apply_to_join_group(tr::now)
+			: tr::lng_profile_join_group(tr::now));
+		return result;
+	}
+	const auto hasMultipleAccounts = _targetPeer
+		&& CommentRelay::IsActive()
 		&& ranges::any_of(_list, [&](const Main::SendAsPeer &entry) {
-			return entry.peer->isUser()
-				&& peerToUser(entry.peer->id).bare != relayCfg.mainUserId;
+			return &entry.peer->session() != &_targetPeer->session();
 		});
-	if (hasRelayAccounts && sendAsPeer.peer->isUser()) {
-		const auto uid = peerToUser(sendAsPeer.peer->id).bare;
-		result->setCustomStatus(uid == relayCfg.mainUserId
-			? tr::ayu_CommentRelayMainAccount(tr::now)
-			: tr::ayu_CommentRelayAltAccount(tr::now));
+	if (hasMultipleAccounts && sendAsPeer.peer->isUser()) {
+		result->setCustomStatus(
+			(&sendAsPeer.peer->session() == &_targetPeer->session())
+				? tr::ayu_CommentRelayCurrentAccount(tr::now)
+				: tr::ayu_CommentRelayAltAccount(tr::now));
 	} else if (sendAsPeer.peer->isSelf()) {
 		result->setCustomStatus(
 			tr::lng_group_call_join_as_personal(tr::now));
@@ -160,11 +175,13 @@ std::unique_ptr<Row> ListController::createRow(
 
 void ListController::prepare() {
 	delegate()->peerListSetSearchMode(PeerListSearchMode::Disabled);
+	const auto allNeedJoin = _targetPeer
+		&& CommentRelay::AllAccountsNeedJoin(_targetPeer->asChannel());
 	for (const auto &sendAsPeer : _list) {
 		auto row = createRow(sendAsPeer);
 		const auto raw = row.get();
 		delegate()->peerListAppendRow(std::move(row));
-		if (sendAsPeer.peer == _selected) {
+		if (!allNeedJoin && sendAsPeer.peer == _selected) {
 			delegate()->peerListSetRowChecked(raw, true);
 			raw->finishCheckedAnimation();
 		}
@@ -174,7 +191,9 @@ void ListController::prepare() {
 
 void ListController::rowClicked(not_null<PeerListRow*> row) {
 	const auto peer = row->peer();
-	if (peer == _selected) {
+	const auto needsJoin = _targetPeer
+		&& CommentRelay::AccountNeedsJoin(_targetPeer, peer);
+	if (!needsJoin && peer == _selected) {
 		return;
 	}
 	_clicked.fire_copy(peer);
@@ -184,14 +203,13 @@ rpl::producer<not_null<PeerData*>> ListController::clicked() const {
 	return _clicked.events();
 }
 
-} // namespace
-
-void ChooseSendAsBox(
+void ChooseSendAsBoxImpl(
 		not_null<GenericBox*> box,
 		const style::ChooseSendAs &st,
 		std::vector<Main::SendAsPeer> list,
 		not_null<PeerData*> chosen,
-		Fn<bool(not_null<PeerData*>)> done) {
+		Fn<bool(not_null<PeerData*>)> done,
+		PeerData *targetPeer) {
 	Expects(ranges::contains(list, chosen, &Main::SendAsPeer::peer));
 	Expects(done != nullptr);
 
@@ -220,7 +238,8 @@ void ChooseSendAsBox(
 	>();
 	const auto controller = lifetime.make_state<ListController>(
 		list,
-		chosen);
+		chosen,
+		targetPeer);
 	controller->setStyleOverrides(&st.list, nullptr);
 
 	controller->clicked(
@@ -239,6 +258,105 @@ void ChooseSendAsBox(
 	box->addButton(tr::lng_box_done(), [=] { box->closeBox(); });
 }
 
+} // namespace
+
+void ChooseSendAsBox(
+		not_null<GenericBox*> box,
+		const style::ChooseSendAs &st,
+		std::vector<Main::SendAsPeer> list,
+		not_null<PeerData*> chosen,
+		Fn<bool(not_null<PeerData*>)> done) {
+	ChooseSendAsBoxImpl(
+		box,
+		st,
+		std::move(list),
+		chosen,
+		std::move(done),
+		nullptr);
+}
+
+void ShowSendAsBoxForPeer(
+		not_null<PeerData*> peer,
+		const style::ChooseSendAs &st,
+		std::shared_ptr<ChatHelpers::Show> show) {
+	const auto key = Main::SendAsKey{ peer, Main::SendAsType::Message };
+	const auto session = &peer->session();
+	const auto list = CommentRelay::BuildSendAsList(
+		peer,
+		session->sendAsPeers().list(key));
+	if (list.empty()) {
+		return;
+	}
+	const auto sendAsBox = std::make_shared<base::weak_qptr<Ui::GenericBox>>();
+	const auto done = [=](not_null<PeerData*> sendAs) {
+		if (const auto channel = peer->asChannel();
+				channel && CommentRelay::AccountNeedsJoin(peer, sendAs)) {
+			const auto apply = channel->requestToJoin() && !channel->amCreator();
+			const auto userName = sendAs->session().user()->name();
+			const auto text = apply
+				? tr::ayu_CommentRelayApplyJoinConfirm(
+					tr::now,
+					lt_chat,
+					channel->name(),
+					lt_user,
+					userName)
+				: tr::ayu_CommentRelayJoinConfirm(
+					tr::now,
+					lt_chat,
+					channel->name(),
+					lt_user,
+					userName);
+			show->show(Ui::MakeConfirmBox({
+				.text = text,
+				.confirmed = [=](Fn<void()> closeConfirm) {
+					closeConfirm();
+					if (const auto raw = sendAsBox->get()) {
+						raw->closeBox();
+					}
+					CommentRelay::JoinAsAccount(channel, sendAs);
+				},
+				.confirmText = apply
+					? tr::lng_profile_apply_to_join_group()
+					: tr::lng_profile_join_group(),
+			}));
+			return false;
+		}
+		const auto i = ranges::find(
+			list,
+			sendAs,
+			&Main::SendAsPeer::peer);
+		if (i != end(list)
+			&& i->premiumRequired
+			&& !sendAs->session().premium()) {
+			Settings::ShowPremiumPromoToast(
+				show,
+				tr::lng_send_as_premium_required(
+					tr::now,
+					lt_link,
+					tr::link(
+						tr::bold(
+							tr::lng_send_as_premium_required_link(
+								tr::now))),
+					tr::marked),
+				u"send_as"_q);
+			return false;
+		}
+		session->sendAsPeers().saveChosen(peer, sendAs);
+		return true;
+	};
+	const auto chosen = CommentRelay::ResolveSendAsPeer(
+		peer,
+		session->sendAsPeers().list(key),
+		session->sendAsPeers().chosen(peer));
+	*sendAsBox = show->show(Box(
+		ChooseSendAsBoxImpl,
+		st,
+		list,
+		chosen,
+		done,
+		peer.get()));
+}
+
 void SetupSendAsButton(
 		not_null<SendAsButton*> button,
 		const style::ChooseSendAs &st,
@@ -254,46 +372,13 @@ void SetupSendAsButton(
 			return;
 		}
 		const auto key = Main::SendAsKey{ peer, Main::SendAsType::Message };
-		const auto session = &peer->session();
 		const auto list = CommentRelay::BuildSendAsList(
 			peer,
-			session->sendAsPeers().list(key));
+			peer->session().sendAsPeers().list(key));
 		if (list.size() < 2) {
 			return;
 		}
-		const auto done = [=](not_null<PeerData*> sendAs) {
-			const auto i = ranges::find(
-				list,
-				sendAs,
-				&Main::SendAsPeer::peer);
-			if (i != end(list)
-				&& i->premiumRequired
-				&& !sendAs->session().premium()) {
-				Settings::ShowPremiumPromoToast(
-					show,
-					tr::lng_send_as_premium_required(
-						tr::now,
-						lt_link,
-						tr::link(
-							tr::bold(
-								tr::lng_send_as_premium_required_link(
-									tr::now))),
-						tr::marked),
-					u"send_as"_q);
-				return false;
-			}
-			session->sendAsPeers().saveChosen(peer, sendAs);
-			return true;
-		};
-		show->show(Box(
-			Ui::ChooseSendAsBox,
-			st,
-			list,
-			CommentRelay::ResolveSendAsPeer(
-				peer,
-				session->sendAsPeers().list(key),
-				session->sendAsPeers().chosen(peer)),
-			done));
+		ShowSendAsBoxForPeer(peer, st, show);
 	});
 
 	const auto size = st.button.size;

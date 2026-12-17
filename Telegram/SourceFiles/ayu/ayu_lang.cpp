@@ -154,8 +154,13 @@ void AyuLanguage::applyBuiltinTranslations() {
 	apply("ayu_CommentRelayAutoComments", "自动覆盖公开频道评论区", "自動覆蓋公開頻道評論區");
 	apply("ayu_CommentRelayOnlyJoinToSend", "仅需入群才能评论时代发", "僅需入群才能評論時代發");
 	apply("ayu_CommentRelaySkipAdmin", "群主 / 管理员群自动避让", "群主 / 管理員群自動避讓");
-	apply("ayu_CommentRelayOnlyRightInComments", "仅在评论区右侧显示代发消息", "僅在評論區右側顯示代發訊息");
-	apply("ayu_CommentRelayShowAltName", "代发消息顶部显示小号名", "代發訊息頂部顯示副帳號名稱");
+	apply("ayu_CommentRelayRightAlign", "代发消息统一靠右", "代發訊息統一靠右");
+	apply("ayu_CommentRelayShowAltName", "靠右消息顶部显示发件名", "靠右訊息頂部顯示發件名");
+	apply("ayu_CommentRelayCurrentAccount", "当前账号", "目前帳號");
+	apply("ayu_CommentRelayExcludedAccounts", "排除的账号", "排除的帳號");
+	apply("ayu_CommentRelayExcludedNone", "无", "無");
+	apply("ayu_CommentRelayJoinConfirm", "确定使用 {user} 加入 {chat} 吗？", "確定使用 {user} 加入 {chat} 嗎？");
+	apply("ayu_CommentRelayApplyJoinConfirm", "确定使用 {user} 申请加入 {chat} 吗？", "確定使用 {user} 申請加入 {chat} 嗎？");
 	apply("ayu_CommentRelayMarkSection", "代发标识", "代發標記");
 	apply("ayu_CommentRelayMarkButton", "代发消息标识文本", "代發訊息標記文字");
 	apply("ayu_CommentRelayMarkPrompt", "代发消息标识文本（留空则隐藏）", "代發訊息標記文字（留空則隱藏）");

@@ -233,6 +233,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/features/comment_relay/comment_relay.h"
 #include "ayu/features/filters/filters_cache_controller.h"
 #include "ayu/features/forward/ayu_forward.h"
 #include "ayu/features/message_shot/message_shot.h"
@@ -506,6 +507,14 @@ HistoryWidget::HistoryWidget(
 		}
 	}, _botStart->lifetime());
 	_joinChannel->addClickHandler([=] { joinChannel(); });
+	CommentRelay::ConfigUpdates(
+	) | rpl::on_next([=] {
+		if (_peer) {
+			updateCanSendMessage();
+			updateControlsVisibility();
+			updateControlsGeometry();
+		}
+	}, lifetime());
 	_muteUnmute->addClickHandler([=] {
 		if (!HistoryView::HandleChannelBarClick(
 				_muteUnmute.data(),
@@ -6587,6 +6596,15 @@ void HistoryWidget::joinChannel() {
 	if (!_peer || !_peer->isChannel() || !isJoinChannel()) {
 		updateControlsVisibility();
 		return;
+	} else if (const auto channel = _peer->asChannel();
+			channel->isMegagroup()
+			&& CommentRelay::ShouldShowMergedSendAs(channel)
+			&& CommentRelay::AllAccountsNeedJoin(channel)) {
+		Ui::ShowSendAsBoxForPeer(
+			channel,
+			st::defaultChooseSendAs,
+			controller()->uiShow());
+		return;
 	} else if (!HistoryView::HandleChannelBarClick(
 			_joinChannel.data(),
 			_history,
@@ -7288,6 +7306,11 @@ bool HistoryWidget::isBlocked() const {
 
 bool HistoryWidget::isJoinChannel() const {
 	if (const auto channel = _peer ? _peer->asChannel() : nullptr) {
+		if (channel->isMegagroup()
+			&& !channel->amIn()
+			&& CommentRelay::ShouldBypassJoinToSend(channel)) {
+			return false;
+		}
 		return !channel->amIn() && !channel->isMonoforum();
 	}
 	return false;
@@ -7304,7 +7327,9 @@ bool HistoryWidget::isMuteUnmute() const {
 	}
 
 	return _peer
-		&& ((_peer->isBroadcast() && !_peer->asChannel()->canPostMessages())
+		&& ((_peer->isBroadcast()
+				&& !_peer->asChannel()->canPostMessages()
+				&& !CommentRelay::ShouldBypassJoinToSend(_peer->asChannel()))
 			|| (_peer->isGigagroup() && !Data::CanSendAnything(_peer))
 			|| _peer->isRepliesChat()
 			|| _peer->isVerifyCodes());
@@ -11491,13 +11516,19 @@ bool HistoryWidget::updateCanSendMessage() {
 	const auto onlyReplies = _peer->amMonoforumAdmin();
 	const auto restrictedOnlyReplies = onlyReplies
 		&& (!_replyTo.messageId || _replyTo.messageId.peer != _peer->id);
+	const auto relayBypass = _peer->isChannel()
+		&& CommentRelay::ShouldBypassJoinToSend(_peer->asChannel());
 	const auto newCanSendMessages = restrictedOnlyReplies
 		? false
+		: relayBypass
+		? true
 		: topic
 		? Data::CanSendAnyOf(topic, allWithoutPolls)
 		: Data::CanSendAnyOf(_peer, allWithoutPolls);
 	const auto newCanSendTexts = restrictedOnlyReplies
 		? false
+		: relayBypass
+		? true
 		: topic
 		? Data::CanSend(topic, ChatRestriction::SendOther)
 		: Data::CanSend(_peer, ChatRestriction::SendOther);

@@ -1588,8 +1588,7 @@ void ChatWidget::setupComposeControls() {
 		rpl::duplicate(replyThreadChanges),
 		rpl::duplicate(topicClosedChanges)
 	) | rpl::map([=](auto, auto, auto, auto) {
-		if (mode() == Mode::Replies
-			&& CommentRelay::ShouldBypassJoinToSend(
+		if (CommentRelay::ShouldBypassJoinToSend(
 				_peer->asChannel(),
 				resolvedTopicRootId())) {
 			return true;
@@ -1629,8 +1628,7 @@ void ChatWidget::setupComposeControls() {
 				.type = Controls::WriteRestrictionType::Frozen,
 			};
 		}
-		if (mode() == Mode::Replies
-			&& CommentRelay::ShouldBypassJoinToSend(
+		if (CommentRelay::ShouldBypassJoinToSend(
 				_peer->asChannel(),
 				resolvedTopicRootId())) {
 			return Controls::WriteRestriction();

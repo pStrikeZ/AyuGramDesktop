@@ -6017,9 +6017,7 @@ bool Message::hasOutLayout() const {
 		return false;
 	}
 	if (CommentRelay::IsRelayed(item)
-		&& !CommentRelay::ShouldRightAlign(
-			item,
-			context() == Context::Replies)) {
+		&& !CommentRelay::ShouldRightAlign(item)) {
 		return false;
 	}
 	return item->out() && !item->isPost();

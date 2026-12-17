@@ -3550,14 +3550,14 @@ void ComposeControls::updateFieldPlaceholder() {
 				return phrase(
 					lt_topic,
 					std::move(title));
-			} else if (channel->isBroadcast()) {
-				return session().data().notifySettings().silentPosts(channel)
-					? tr::lng_broadcast_silent_ph()
-					: tr::lng_broadcast_ph();
 			} else if (CommentRelay::ShouldBypassJoinToSend(
 					channel,
 					_topicRootId ? _topicRootId : topicRootId)) {
 				return tr::ayu_CommentRelayPlaceholder();
+			} else if (channel->isBroadcast()) {
+				return session().data().notifySettings().silentPosts(channel)
+					? tr::lng_broadcast_silent_ph()
+					: tr::lng_broadcast_ph();
 			} else if (channel->adminRights() & ChatAdminRight::Anonymous) {
 				return tr::lng_send_anonymous_ph();
 			} else {
