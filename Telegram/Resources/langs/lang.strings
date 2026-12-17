@@ -10078,6 +10078,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_CommentRelayStatusLogs" = "Status & Logs";
 "ayu_CommentRelayViewLogs" = "View Recent Logs";
 "ayu_CommentRelayPlaceholder" = "Relay a message...";
+"ayu_CommentRelayJoinAsAlt" = "Join Group as Alt Account";
 "ayu_EnableUnreadIndicators" = "Enable Unread Indicators";
 "ayu_DisableUnreadIndicators" = "Disable Unread Indicators";
 "ayu_CategoryMod" = "pStrikeZ Mod";

@@ -5,6 +5,7 @@
 #include "api/api_text_entities.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "core/application.h"
+#include "data/data_changes.h"
 #include "data/data_channel.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
@@ -819,6 +820,84 @@ ChannelData *ResolveAltChannelForUi(
 			}
 		});
 	return nullptr;
+}
+
+bool AltNeedsJoinGroup(
+		ChannelData *mainChannel,
+		MsgId topicRootId,
+		Fn<void()> onStateChanged) {
+	if (!mainChannel || mainChannel->amIn()) {
+		return false;
+	}
+	const auto altChannel = ResolveAltChannelForUi(
+		mainChannel,
+		topicRootId,
+		std::move(onStateChanged));
+	if (!altChannel) {
+		return false;
+	}
+	return !altChannel->amIn()
+		&& (altChannel->joinToWrite() || !Data::CanSendAnything(altChannel));
+}
+
+void JoinAltChannel(
+		not_null<ChannelData*> mainChannel,
+		MsgId topicRootId,
+		Fn<void()> onDone) {
+	const auto doJoin = [onDone](
+			not_null<Main::Session*> altSession,
+			not_null<ChannelData*> altChannel) {
+		if (altChannel->amIn()) {
+			GetState().updates.fire({});
+			if (onDone) {
+				onDone();
+			}
+			return;
+		}
+		const auto lifetime = std::make_shared<rpl::lifetime>();
+		altSession->changes().peerUpdates(
+			altChannel,
+			Data::PeerUpdate::Flag::ChannelAmIn
+		) | rpl::take(1) | rpl::on_next([=](const Data::PeerUpdate &) {
+			GetState().updates.fire({});
+			if (onDone) {
+				onDone();
+			}
+			lifetime->destroy();
+		}, *lifetime);
+		altSession->api().joinChannel(altChannel);
+	};
+	if (const auto altChannel = ResolveAltChannelForUi(mainChannel, topicRootId)) {
+		doJoin(&altChannel->session(), altChannel);
+		return;
+	}
+	const auto cfg = GetConfig();
+	const auto altSession = getSession(static_cast<ID>(cfg.altUserId));
+	if (!altSession) {
+		Ui::Toast::Show(u"Comment Relay: 未找到已登录的代发小号，请先在 AyuGram 设置中检查"_q);
+		return;
+	}
+	const auto discId = peerToChannel(mainChannel->id);
+	const auto altUserId = cfg.altUserId;
+	ResolveAltChannel(
+		altSession,
+		discId,
+		ExtractOrigin(mainChannel, topicRootId),
+		[=](bool ok, const QString &code) {
+			if (!ok) {
+				Ui::Toast::Show(u"Comment Relay: "_q + FormatError(code));
+				return;
+			}
+			const auto liveAlt = getSession(static_cast<ID>(altUserId));
+			const auto liveCh = liveAlt
+				? liveAlt->data().channelLoaded(discId)
+				: nullptr;
+			if (!liveAlt || !liveCh) {
+				Ui::Toast::Show(u"Comment Relay: 小号会话不可用"_q);
+				return;
+			}
+			doJoin(liveAlt, liveCh);
+		});
 }
 
 MessageFlags RewriteFlags(

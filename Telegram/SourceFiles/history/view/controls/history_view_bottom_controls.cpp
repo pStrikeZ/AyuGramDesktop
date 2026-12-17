@@ -335,6 +335,19 @@ void BottomControls::setupButtons() {
 			st::historyComposeButton);
 		_joinGroup->hide();
 		_joinGroup->setClickedCallback([=] {
+			const auto channel = _peer ? _peer->asChannel() : nullptr;
+			if (channel
+				&& !channel->amIn()
+				&& CommentRelay::AltNeedsJoinGroup(channel)) {
+				CommentRelay::JoinAltChannel(
+					channel,
+					0,
+					crl::guard(this, [=] {
+						refreshJoinGroupText();
+						updateControlsVisibility();
+					}));
+				return;
+			}
 			_actionRequests.fire(BottomControlsAction::JoinGroup);
 		});
 		refreshJoinGroupText();
@@ -497,6 +510,22 @@ void BottomControls::setupPeerUpdates() {
 		refreshMuteUnmuteText();
 		updateControlsVisibility();
 	}, lifetime());
+	if (_mode == BottomControlsMode::Replies) {
+		if (const auto channel = _peer->asChannel()) {
+			CommentRelay::AltNeedsJoinGroup(
+				channel,
+				0,
+				crl::guard(this, [=] {
+					refreshJoinGroupText();
+					updateControlsVisibility();
+				}));
+		}
+		CommentRelay::ConfigUpdates(
+		) | rpl::on_next([=] {
+			refreshJoinGroupText();
+			updateControlsVisibility();
+		}, lifetime());
+	}
 }
 
 void BottomControls::refreshJoinChannelText() {
@@ -513,11 +542,16 @@ void BottomControls::refreshJoinGroupText() {
 		return;
 	}
 	if (const auto channel = _peer->asChannel()) {
-		_joinGroup->setText(Ui::Text::Upper(channel->isBroadcast()
-			? tr::lng_profile_join_channel(tr::now)
-			: (channel->requestToJoin() && !channel->amCreator())
-			? tr::lng_profile_apply_to_join_group(tr::now)
-			: tr::lng_profile_join_group(tr::now)));
+		if (!channel->amIn() && CommentRelay::AltNeedsJoinGroup(channel)) {
+			_joinGroup->setText(
+				Ui::Text::Upper(tr::ayu_CommentRelayJoinAsAlt(tr::now)));
+		} else {
+			_joinGroup->setText(Ui::Text::Upper(channel->isBroadcast()
+				? tr::lng_profile_join_channel(tr::now)
+				: (channel->requestToJoin() && !channel->amCreator())
+				? tr::lng_profile_apply_to_join_group(tr::now)
+				: tr::lng_profile_join_group(tr::now)));
+		}
 	}
 	_canSendTexts = !isJoinGroup();
 }
@@ -642,7 +676,7 @@ bool BottomControls::isJoinGroup() const {
 	if (!channel->amIn()
 		&& !canSend
 		&& CommentRelay::ShouldBypassJoinToSend(channel)) {
-		return false;
+		return CommentRelay::AltNeedsJoinGroup(channel);
 	}
 	return !channel->amIn() && !canSend;
 }

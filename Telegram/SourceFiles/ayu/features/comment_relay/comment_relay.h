@@ -55,6 +55,14 @@ void SetConfig(const Config &cfg);
 	ChannelData *mainChannel,
 	MsgId topicRootId = 0,
 	Fn<void()> onResolved = nullptr);
+[[nodiscard]] bool AltNeedsJoinGroup(
+	ChannelData *mainChannel,
+	MsgId topicRootId = 0,
+	Fn<void()> onStateChanged = nullptr);
+void JoinAltChannel(
+	not_null<ChannelData*> mainChannel,
+	MsgId topicRootId = 0,
+	Fn<void()> onDone = nullptr);
 
 // Inbound rewrite (called from HistoryItem constructor).
 [[nodiscard]] MessageFlags RewriteFlags(
