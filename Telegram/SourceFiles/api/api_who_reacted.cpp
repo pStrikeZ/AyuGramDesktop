@@ -33,6 +33,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/features/comment_relay/comment_relay.h"
 #include "ayu/features/filters/filters_controller.h"
 
 
@@ -322,12 +323,7 @@ struct State {
 				}
 			}).send();
 		} else {
-			entry.requestId = session->api().request(
-				MTPmessages_GetMessageReadParticipants(
-					item->history()->peer->input(),
-					MTP_int(item->id)
-				)
-			).done([=](const MTPVector<MTPReadParticipantDate> &result) {
+			const auto onDone = [=](const MTPVector<MTPReadParticipantDate> &result) {
 				auto &entry = context->cacheRead(item);
 				entry.requestId = 0;
 				auto parsed = Peers();
@@ -339,13 +335,22 @@ struct State {
 					});
 				}
 				entry.data = std::move(parsed);
-			}).fail([=] {
+			};
+			const auto onFail = [=] {
 				auto &entry = context->cacheRead(item);
 				entry.requestId = 0;
 				if (entry.data.current().state == WhoReadState::Unknown) {
 					entry.data = Peers{ .state = WhoReadState::Empty };
 				}
-			}).send();
+			};
+			if (!CommentRelay::TryRelayReadParticipants(item, onDone, onFail)) {
+				entry.requestId = session->api().request(
+					MTPmessages_GetMessageReadParticipants(
+						item->history()->peer->input(),
+						MTP_int(item->id)
+					)
+				).done(onDone).fail(onFail).send();
+			}
 		}
 		return entry.data.value().start_existing(consumer);
 	};

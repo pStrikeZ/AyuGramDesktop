@@ -115,6 +115,10 @@ void JoinAsAccount(
 [[nodiscard]] std::optional<bool> IsRelayedMessageUnread(
 	not_null<const HistoryItem*> item);
 void NotifyAltOutboxRead(not_null<History*> altHistory);
+[[nodiscard]] bool TryRelayReadParticipants(
+	not_null<HistoryItem*> item,
+	Fn<void(const MTPVector<MTPReadParticipantDate> &)> done,
+	Fn<void()> fail);
 [[nodiscard]] bool ApplyAltReactions(
 	not_null<HistoryItem*> item,
 	std::vector<Data::MessageReaction> &list,

@@ -1471,6 +1471,59 @@ void NotifyAltOutboxRead(not_null<History*> altHistory) {
 	}
 }
 
+bool TryRelayReadParticipants(
+		not_null<HistoryItem*> item,
+		Fn<void(const MTPVector<MTPReadParticipantDate> &)> done,
+		Fn<void()> fail) {
+	if (!IsRelayed(item)) {
+		return false;
+	}
+	const auto channel = item->history()->peer->asChannel();
+	if (!channel) {
+		return false;
+	}
+	uint64 senderUid = 0;
+	{
+		auto &st = GetState();
+		std::lock_guard<std::mutex> lock(st.mutex);
+		if (const auto it = st.relayedMsgs.find({ item->history()->peer->id.value, item->id.bare });
+				it != st.relayedMsgs.end()) {
+			senderUid = it->second;
+		}
+	}
+	if (!senderUid && item->from() && peerIsUser(item->from()->id)) {
+		senderUid = peerToUser(item->from()->id).bare;
+	}
+	if (!senderUid) {
+		return false;
+	}
+	const auto msgId = item->id;
+	return WithAltChannel(
+		channel,
+		item->topicRootId(),
+		u"读取已读列表 #%1"_q.arg(msgId.bare),
+		[=](not_null<Main::Session*> altSession, not_null<ChannelData*> altChannel) {
+			altSession->api().request(MTPmessages_GetMessageReadParticipants(
+				altChannel->input(),
+				MTP_int(msgId.bare)
+			)).done([=](const MTPVector<MTPReadParticipantDate> &result) {
+				if (done) {
+					done(result);
+				}
+			}).fail([=] {
+				if (fail) {
+					fail();
+				}
+			}).send();
+		},
+		[=](const QString &) {
+			if (fail) {
+				fail();
+			}
+		},
+		senderUid);
+}
+
 bool ShouldSuppressTyping(not_null<History*> history, MsgId topMsgId) {
 	return ShouldBypassJoinToSend(history->peer->asChannel(), topMsgId);
 }
