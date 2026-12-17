@@ -407,12 +407,7 @@ MainMenu::MainMenu(
 	// The canary version is too long for the "Version {version}" form.
 	_version->setMarkedText(
 		tr::link(
-			Core::BuildIsCanary
-				? currentVersionShortText()
-				: tr::lng_settings_current_version(
-					tr::now,
-					lt_version,
-					currentVersionShortText()),
+			u"v"_q + currentVersionShortText(),
 			1) // Link 1.
 		.append(QChar(' '))
 		.append(QChar(8211))
