@@ -1908,7 +1908,7 @@ bool TryRelayExistingDocument(
 				}
 				const auto liveViewer = getSession(static_cast<ID>(viewerUserId));
 				const auto liveDoc = liveViewer
-					? liveViewer->data().document(docId)
+					? liveViewer->data().document(docId).get()
 					: nullptr;
 				if (!liveViewer || !liveDoc) {
 					Ui::Toast::Show(u"Account Relay: "_q + tr::ayu_CommentRelayErrMediaUnavailable(tr::now));
@@ -1931,7 +1931,7 @@ bool TryRelayExistingDocument(
 				liveViewer->downloaderTaskFinished(
 				) | rpl::on_next([=] {
 					const auto docNow = getSession(static_cast<ID>(viewerUserId))
-						? getSession(static_cast<ID>(viewerUserId))->data().document(docId)
+						? getSession(static_cast<ID>(viewerUserId))->data().document(docId).get()
 						: nullptr;
 					if (!docNow || !docNow->loading()) {
 						lifetime->destroy();
