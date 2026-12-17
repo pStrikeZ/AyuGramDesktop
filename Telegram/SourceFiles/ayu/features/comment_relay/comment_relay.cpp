@@ -21,6 +21,7 @@
 #include "data/stickers/data_stickers.h"
 #include "history/history.h"
 #include "history/history_item_components.h"
+#include "lang/lang_keys.h"
 #include "main/main_account.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
@@ -292,28 +293,28 @@ QString FormatError(const QString &code) {
 		const auto kind = m.captured(1);
 		const auto secs = m.captured(2);
 		return (kind == u"SLOWMODE_WAIT"_q)
-			? u"评论区慢速模式，请等待 %1 秒 (%2)"_q.arg(secs, code)
-			: u"小号请求频繁，请等待 %1 秒 (%2)"_q.arg(secs, code);
+			? tr::ayu_CommentRelayErrSlowmode(tr::now, lt_seconds, secs, lt_code, code)
+			: tr::ayu_CommentRelayErrFlood(tr::now, lt_seconds, secs, lt_code, code);
 	}
 	if (code == u"banned"_q || code == u"USER_BANNED_IN_CHANNEL"_q) {
-		return u"小号已被该讨论群封禁 (%1)"_q.arg(code);
+		return tr::ayu_CommentRelayErrBanned(tr::now, lt_code, code);
 	}
 	if (code == u"join_to_send"_q || code == u"CHAT_GUEST_SEND_FORBIDDEN"_q) {
-		return u"该评论区要求先加入讨论群才能发言 (CHAT_GUEST_SEND_FORBIDDEN)"_q;
+		return tr::ayu_CommentRelayErrJoinRequired(tr::now, lt_code, code);
 	}
 	if (code == u"join_request"_q || code == u"INVITE_REQUEST_SENT"_q) {
-		return u"该讨论群需要管理员审批入群，无法免入群发言"_q;
+		return tr::ayu_CommentRelayErrJoinRequest(tr::now, lt_code, code);
 	}
 	if (code == u"forum"_q) {
-		return u"话题群暂不支持免入群评论"_q;
+		return tr::ayu_CommentRelayErrForum(tr::now);
 	}
 	if (code == u"CHANNEL_PRIVATE"_q) {
-		return u"私有频道需先用小号加入 (CHANNEL_PRIVATE)"_q;
+		return tr::ayu_CommentRelayErrPrivate(tr::now);
 	}
 	if (code == u"USERNAME_NOT_OCCUPIED"_q || code == u"MSG_ID_INVALID"_q) {
-		return u"未找到频道或评论区已关闭 (%1)"_q.arg(code);
+		return tr::ayu_CommentRelayErrNotFound(tr::now, lt_code, code);
 	}
-	return u"小号代发失败 (%1)"_q.arg(code);
+	return tr::ayu_CommentRelayErrGeneric(tr::now, lt_code, code);
 }
 
 TextWithTags StripMentionNameTags(const TextWithTags &input) {
@@ -416,11 +417,11 @@ void FinishResolve(
 			}
 		}
 	}
-	AppendLog(u"解析[%1] %2 #%3 %4"_q.arg(
+	AppendLog(u"resolve[%1] %2 #%3%4"_q.arg(
 		path,
-		ok ? u"成功"_q : u"失败"_q,
+		ok ? u"ok"_q : u"fail"_q,
 		QString::number(discBare),
-		ok ? QString() : code));
+		ok ? QString() : (u" "_q + code)));
 	for (auto &cb : cbs) {
 		cb(ok, code);
 	}
@@ -757,7 +758,7 @@ bool WithAltChannel(
 	}
 	const auto altSession = getSession(static_cast<ID>(altUserId));
 	if (!altSession) {
-		fail(u"未找到已登录的代发账号，请先检查登录状态"_q);
+		fail(tr::ayu_CommentRelayErrSessionUnavailable(tr::now));
 		return true;
 	}
 	const auto discId = peerToChannel(mainChannel->id);
@@ -770,22 +771,22 @@ bool WithAltChannel(
 	}
 	if (state == AltChatState::Banned) {
 		fail(FormatError(u"banned"_q));
-		AppendLog(u"拦截 banned #%1"_q.arg(discId.bare));
+		AppendLog(u"blocked banned #%1"_q.arg(discId.bare));
 		return true;
 	}
 	if (state == AltChatState::JoinToSend) {
 		fail(FormatError(u"join_to_send"_q));
-		AppendLog(u"拦截 join_to_send #%1"_q.arg(discId.bare));
+		AppendLog(u"blocked join_to_send #%1"_q.arg(discId.bare));
 		return true;
 	}
 	if (state == AltChatState::JoinRequest) {
 		fail(FormatError(u"join_request"_q));
-		AppendLog(u"拦截 join_request #%1"_q.arg(discId.bare));
+		AppendLog(u"blocked join_request #%1"_q.arg(discId.bare));
 		return true;
 	}
 	if (state == AltChatState::Forum) {
 		fail(FormatError(u"forum"_q));
-		AppendLog(u"拦截 forum #%1"_q.arg(discId.bare));
+		AppendLog(u"blocked forum #%1"_q.arg(discId.bare));
 		return true;
 	}
 	const auto origin = ExtractOrigin(mainChannel, topicRootId);
@@ -793,10 +794,10 @@ bool WithAltChannel(
 		&& CheckAltChannel(altSession->data().channelLoaded(origin.origChannel), false) == AltChatState::Ok;
 	if (origin.discUsername.isEmpty() && origin.origUsername.isEmpty() && !altHasOrig) {
 		fail(FormatError(u"CHANNEL_PRIVATE"_q));
-		AppendLog(u"拦截 private #%1"_q.arg(discId.bare));
+		AppendLog(u"blocked private #%1"_q.arg(discId.bare));
 		return true;
 	}
-	AppendLog(u"%1 (异步解析) #%2"_q.arg(logLabel).arg(discId.bare));
+	AppendLog(u"%1 (async resolve) #%2"_q.arg(logLabel).arg(discId.bare));
 	ResolveAltChannel(
 		altSession,
 		discId,
@@ -809,7 +810,7 @@ bool WithAltChannel(
 			const auto liveAlt = getSession(static_cast<ID>(altUserId));
 			const auto liveCh = liveAlt ? liveAlt->data().channelLoaded(discId) : nullptr;
 			if (!liveAlt || !liveCh) {
-				fail(u"代发账号会话不可用"_q);
+				fail(tr::ayu_CommentRelayErrSessionUnavailable(tr::now));
 				return;
 			}
 			onReady(liveAlt, liveCh);
@@ -1137,7 +1138,7 @@ void JoinAsAccount(
 			if (!ok) {
 				Ui::Toast::Show(u"Comment Relay: "_q + FormatError(code));
 			} else {
-				Ui::Toast::Show(u"Comment Relay: 账号会话不可用"_q);
+				Ui::Toast::Show(u"Comment Relay: "_q + tr::ayu_CommentRelayErrSessionUnavailable(tr::now));
 			}
 		});
 }
@@ -1501,7 +1502,7 @@ bool TryRelayReadParticipants(
 	return WithAltChannel(
 		channel,
 		item->topicRootId(),
-		u"读取已读列表 #%1"_q.arg(msgId.bare),
+		u"read-participants #%1"_q.arg(msgId.bare),
 		[=](not_null<Main::Session*> altSession, not_null<ChannelData*> altChannel) {
 			altSession->api().request(MTPmessages_GetMessageReadParticipants(
 				altChannel->input(),
@@ -1643,7 +1644,7 @@ bool TryRelayReaction(not_null<HistoryItem*> item, bool addToRecent) {
 	return WithAltChannel(
 		channel,
 		topicRootId,
-		u"代发 Reaction"_q,
+		u"reaction"_q,
 		[=](not_null<Main::Session*> altSession, not_null<ChannelData*> altChannel) {
 			SendReactionViaAlt(altSession, altChannel, msgId, chosen, addToRecent);
 		});
@@ -1663,7 +1664,7 @@ bool TryRelayBotCallback(
 	return WithAltChannel(
 		channel,
 		topicRootId,
-		u"代点 Bot 按钮 #%1"_q.arg(msgId.bare),
+		u"bot-callback #%1"_q.arg(msgId.bare),
 		[=](not_null<Main::Session*> altSession, not_null<ChannelData*> altChannel) {
 			using Flag = MTPmessages_GetBotCallbackAnswer::Flag;
 			const auto flags = data.isEmpty() ? Flag(0) : Flag::f_data;
@@ -1698,11 +1699,11 @@ bool TryRelayMessage(Api::MessageToSend &message) {
 		return false;
 	}
 	if (message.action.options.scheduled) {
-		Ui::Toast::Show(u"Comment Relay: 暂不代发定时消息"_q);
+		Ui::Toast::Show(u"Comment Relay: "_q + tr::ayu_CommentRelayErrScheduledUnsupported(tr::now));
 		return true;
 	}
 	if (message.action.options.price || message.action.options.starsApproved) {
-		Ui::Toast::Show(u"Comment Relay: 暂不代发付费评论"_q);
+		Ui::Toast::Show(u"Comment Relay: "_q + tr::ayu_CommentRelayErrPaidUnsupported(tr::now));
 		return true;
 	}
 
@@ -1720,7 +1721,7 @@ bool TryRelayMessage(Api::MessageToSend &message) {
 	return WithAltChannel(
 		mainChannel,
 		topicRootId,
-		u"发送 text"_q,
+		u"send text"_q,
 		[=](not_null<Main::Session*> altSession, not_null<ChannelData*> altChannel) {
 			SendViaAlt(altSession, altChannel, cleanedText, origReplyTo, origOptions, webPage);
 		});
@@ -1737,8 +1738,12 @@ bool TryRelaySendFiles(
 	if (!ShouldBypassJoinToSend(mainChannel, topicRootId)) {
 		return false;
 	}
-	if (action.options.scheduled || action.options.price || action.options.starsApproved) {
-		Ui::Toast::Show(u"Comment Relay: 暂不代发定时或付费媒体"_q);
+	if (action.options.scheduled) {
+		Ui::Toast::Show(u"Comment Relay: "_q + tr::ayu_CommentRelayErrScheduledUnsupported(tr::now));
+		return true;
+	}
+	if (action.options.price || action.options.starsApproved) {
+		Ui::Toast::Show(u"Comment Relay: "_q + tr::ayu_CommentRelayErrPaidUnsupported(tr::now));
 		return true;
 	}
 	if (action.clearDraft) {
@@ -1754,7 +1759,7 @@ bool TryRelaySendFiles(
 	return WithAltChannel(
 		mainChannel,
 		topicRootId,
-		u"发送 media"_q,
+		u"send media"_q,
 		[=](not_null<Main::Session*> altSession, not_null<ChannelData*> altChannel) {
 			const auto altAction = MakeAltAction(altSession, altChannel, origReplyTo, origOptions);
 			auto altAlbum = hasAlbum ? std::make_shared<SendingAlbum>() : nullptr;
@@ -1779,8 +1784,12 @@ bool TryRelaySendVoice(
 	if (!ShouldBypassJoinToSend(mainChannel, topicRootId)) {
 		return false;
 	}
-	if (action.options.scheduled || action.options.price || action.options.starsApproved) {
-		Ui::Toast::Show(u"Comment Relay: 暂不代发定时或付费语音"_q);
+	if (action.options.scheduled) {
+		Ui::Toast::Show(u"Comment Relay: "_q + tr::ayu_CommentRelayErrScheduledUnsupported(tr::now));
+		return true;
+	}
+	if (action.options.price || action.options.starsApproved) {
+		Ui::Toast::Show(u"Comment Relay: "_q + tr::ayu_CommentRelayErrPaidUnsupported(tr::now));
 		return true;
 	}
 	const auto origReplyTo = action.replyTo;
@@ -1788,7 +1797,7 @@ bool TryRelaySendVoice(
 	return WithAltChannel(
 		mainChannel,
 		topicRootId,
-		u"发送 voice"_q,
+		u"send voice"_q,
 		[=](not_null<Main::Session*> altSession, not_null<ChannelData*> altChannel) {
 			const auto altAction = MakeAltAction(altSession, altChannel, origReplyTo, origOptions);
 			altSession->api().sendVoiceMessage(
@@ -1810,10 +1819,12 @@ bool TryRelayExistingDocument(
 	if (!ShouldBypassJoinToSend(mainChannel, topicRootId)) {
 		return false;
 	}
-	if (message.action.options.scheduled
-		|| message.action.options.price
-		|| message.action.options.starsApproved) {
-		Ui::Toast::Show(u"Comment Relay: 暂不代发定时或付费媒体"_q);
+	if (message.action.options.scheduled) {
+		Ui::Toast::Show(u"Comment Relay: "_q + tr::ayu_CommentRelayErrScheduledUnsupported(tr::now));
+		return true;
+	}
+	if (message.action.options.price || message.action.options.starsApproved) {
+		Ui::Toast::Show(u"Comment Relay: "_q + tr::ayu_CommentRelayErrPaidUnsupported(tr::now));
 		return true;
 	}
 	const auto origReplyTo = message.action.replyTo;
@@ -1841,7 +1852,7 @@ bool TryRelayExistingDocument(
 	return WithAltChannel(
 		mainChannel,
 		topicRootId,
-		sticker ? u"发送 sticker"_q : u"发送 doc/gif"_q,
+		sticker ? u"send sticker"_q : u"send doc/gif"_q,
 		[=](not_null<Main::Session*> altSession, not_null<ChannelData*> altChannel) {
 			const auto altUserId = altSession->userId().bare;
 			const auto discId = peerToChannel(altChannel->id);
@@ -1858,7 +1869,7 @@ bool TryRelayExistingDocument(
 					st::sendMediaPreviewSize,
 					false);
 				if (list.files.empty()) {
-					Ui::Toast::Show(u"Comment Relay: 无法准备待发送的媒体文件"_q);
+					Ui::Toast::Show(u"Comment Relay: "_q + tr::ayu_CommentRelayErrMediaPrepareFailed(tr::now));
 					return;
 				}
 				list.files.front().caption = cleanedText;
@@ -1894,7 +1905,7 @@ bool TryRelayExistingDocument(
 					? liveViewer->data().document(docId)
 					: nullptr;
 				if (!liveViewer || !liveDoc) {
-					Ui::Toast::Show(u"Comment Relay: 媒体不可用"_q);
+					Ui::Toast::Show(u"Comment Relay: "_q + tr::ayu_CommentRelayErrMediaUnavailable(tr::now));
 					return;
 				}
 				if (const auto livePath = liveDoc->filepath(true);
@@ -1905,7 +1916,7 @@ bool TryRelayExistingDocument(
 				auto tmp = QTemporaryFile(QDir::tempPath() + u"/ayu_relay_dl_XXXXXX"_q + ext);
 				tmp.setAutoRemove(false);
 				if (!tmp.open()) {
-					Ui::Toast::Show(u"Comment Relay: 无法创建临时文件"_q);
+					Ui::Toast::Show(u"Comment Relay: "_q + tr::ayu_CommentRelayErrTempFileFailed(tr::now));
 					return;
 				}
 				const auto tmpPath = tmp.fileName();
@@ -1921,7 +1932,7 @@ bool TryRelayExistingDocument(
 						if (QFileInfo::exists(tmpPath) && QFileInfo(tmpPath).size() > 0) {
 							sendPreparedFile(tmpPath);
 						} else {
-							Ui::Toast::Show(u"Comment Relay: 媒体下载失败"_q);
+							Ui::Toast::Show(u"Comment Relay: "_q + tr::ayu_CommentRelayErrMediaDownloadFailed(tr::now));
 						}
 					}
 				}, *lifetime);
@@ -2022,13 +2033,13 @@ bool TryRelayExistingPhoto(
 	const auto image = view ? view->image(Data::PhotoSize::Large) : nullptr;
 	const auto qimg = image ? image->original() : QImage();
 	if (qimg.isNull()) {
-		Ui::Toast::Show(u"Comment Relay: 图片尚未加载完成"_q);
+		Ui::Toast::Show(u"Comment Relay: "_q + tr::ayu_CommentRelayErrPhotoNotLoaded(tr::now));
 		return true;
 	}
 	return WithAltChannel(
 		mainChannel,
 		topicRootId,
-		u"发送 photo"_q,
+		u"send photo"_q,
 		[=](not_null<Main::Session*> altSession, not_null<ChannelData*> altChannel) {
 			auto list = Storage::PrepareMediaFromImage(
 				QImage(qimg),
@@ -2082,7 +2093,7 @@ bool TryRelayEditMessage(
 	return WithAltChannel(
 		mainChannel,
 		topicRootId,
-		u"编辑 #%1"_q.arg(msgId.bare),
+		u"edit #%1"_q.arg(msgId.bare),
 		[=](not_null<Main::Session*> altSession, not_null<ChannelData*> altChannel) {
 			using Flag = MTPmessages_EditMessage::Flag;
 			const auto sentEntities = Api::EntitiesToMTP(
@@ -2143,7 +2154,9 @@ bool TryRelayEditMessage(
 					done(0);
 				}
 			}).fail([=](const MTP::Error &err, mtpRequestId) {
-				Ui::Toast::Show(u"Comment Relay: 编辑失败 (%1)"_q.arg(err.type()));
+				Ui::Toast::Show(
+					u"Comment Relay: "_q
+					+ tr::ayu_CommentRelayErrEditFailed(tr::now, lt_code, err.type()));
 				if (fail) {
 					fail(err.type(), 0);
 				}
@@ -2197,7 +2210,7 @@ bool TryRelayDeleteMessages(
 		WithAltChannel(
 			mainChannel,
 			MsgId(0),
-			u"删除 %1 条"_q.arg(relayedIds.size()),
+			u"delete %1"_q.arg(relayedIds.size()),
 			[=](not_null<Main::Session*> altSession, not_null<ChannelData*> altChannel) {
 				altSession->api().request(MTPchannels_DeleteMessages(
 					altChannel->inputChannel(),
@@ -2214,7 +2227,9 @@ bool TryRelayDeleteMessages(
 						}
 					}
 				}).fail([=](const MTP::Error &err) {
-					Ui::Toast::Show(u"Comment Relay: 删除失败 (%1)"_q.arg(err.type()));
+					Ui::Toast::Show(
+						u"Comment Relay: "_q
+						+ tr::ayu_CommentRelayErrDeleteFailed(tr::now, lt_code, err.type()));
 				}).send();
 			},
 			nullptr,
@@ -2226,7 +2241,7 @@ bool TryRelayDeleteMessages(
 QString ReadSimpleLogs(int limit) {
 	QFile f(LogPath());
 	if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
-		return u"暂无日志"_q;
+		return tr::ayu_CommentRelayNoLogs(tr::now);
 	}
 	std::deque<QString> tail;
 	QTextStream in(&f);
@@ -2240,7 +2255,7 @@ QString ReadSimpleLogs(int limit) {
 		}
 	}
 	if (tail.empty()) {
-		return u"暂无日志"_q;
+		return tr::ayu_CommentRelayNoLogs(tr::now);
 	}
 	QStringList out;
 	for (auto it = tail.rbegin(); it != tail.rend(); ++it) {
