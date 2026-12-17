@@ -6160,7 +6160,9 @@ Api::SendAction HistoryWidget::prepareSendAction(
 	}
 
 	result.options.suggest = suggestOptions();
-	result.options.sendAs = _sendAs
+	result.options.sendAs = (_sendAs
+		&& _history->session().sendAsPeers().shouldChooseNative(
+			{ _history->peer, Main::SendAsType::Message }))
 		? _history->session().sendAsPeers().resolveChosen(
 			_history->peer).get()
 		: nullptr;

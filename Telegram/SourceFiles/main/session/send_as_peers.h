@@ -46,6 +46,7 @@ public:
 	explicit SendAsPeers(not_null<Session*> session);
 
 	bool shouldChoose(SendAsKey key);
+	[[nodiscard]] bool shouldChooseNative(SendAsKey key) const;
 	void refresh(SendAsKey key, bool force = false);
 	[[nodiscard]] const std::vector<SendAsPeer> &list(SendAsKey key) const;
 	[[nodiscard]] rpl::producer<SendAsKey> updated() const;

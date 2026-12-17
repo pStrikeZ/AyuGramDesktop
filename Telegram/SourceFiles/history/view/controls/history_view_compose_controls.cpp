@@ -1734,7 +1734,10 @@ void ComposeControls::setCurrentDialogsEntryState(
 }
 
 PeerData *ComposeControls::sendAsPeer() const {
-	return (_sendAs && _history)
+	return (_sendAs
+		&& _history
+		&& session().sendAsPeers().shouldChooseNative(
+			{ _history->peer, Main::SendAsType::Message }))
 		? session().sendAsPeers().resolveChosen(_history->peer).get()
 		: nullptr;
 }

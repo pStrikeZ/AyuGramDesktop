@@ -69,17 +69,7 @@ SendAsPeers::SendAsPeers(not_null<Session*> session)
 	}
 }
 
-bool SendAsPeers::shouldChoose(SendAsKey key) {
-	refresh(key);
-	if (key.type == SendAsType::Message
-		&& CommentRelay::ShouldShowMergedSendAs(key.peer)) {
-		const auto merged = CommentRelay::BuildSendAsList(key.peer, list(key));
-		if (merged.size() < 2) {
-			return false;
-		}
-		return Data::CanSendAnything(key.peer, false)
-			|| CommentRelay::ShouldBypassJoinToSend(key.peer->asChannel());
-	}
+bool SendAsPeers::shouldChooseNative(SendAsKey key) const {
 	if (list(key).size() < 2) {
 		return false;
 	}
@@ -91,6 +81,20 @@ bool SendAsPeers::shouldChoose(SendAsKey key) {
 		&& (!channel
 			|| channel->addsSignature()
 			|| channel->signatureProfiles());
+}
+
+bool SendAsPeers::shouldChoose(SendAsKey key) {
+	refresh(key);
+	if (key.type == SendAsType::Message
+		&& CommentRelay::ShouldShowMergedSendAs(key.peer)) {
+		const auto merged = CommentRelay::BuildSendAsList(key.peer, list(key));
+		if (merged.size() < 2) {
+			return false;
+		}
+		return Data::CanSendAnything(key.peer, false)
+			|| CommentRelay::ShouldBypassJoinToSend(key.peer->asChannel());
+	}
+	return shouldChooseNative(key);
 }
 
 void SendAsPeers::refresh(SendAsKey key, bool force) {
@@ -126,6 +130,9 @@ void SendAsPeers::saveChosen(
 		not_null<PeerData*> peer,
 		not_null<PeerData*> chosen) {
 	if (CommentRelay::HandleSendAsSelection(peer, chosen)) {
+		return;
+	}
+	if (!shouldChooseNative({ peer, SendAsType::Message })) {
 		return;
 	}
 	if (peer->amAnonymous() && chosen == peer->session().user()) {

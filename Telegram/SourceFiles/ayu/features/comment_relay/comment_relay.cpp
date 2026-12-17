@@ -604,7 +604,7 @@ Api::SendAction MakeAltAction(
 	const auto altHistory = altSession->data().history(altChannel);
 	Api::SendAction altAction(altHistory);
 	altAction.options = origOptions;
-	altAction.options.sendAs = altSession->sendAsPeers().shouldChoose(
+	altAction.options.sendAs = altSession->sendAsPeers().shouldChooseNative(
 		{ altChannel, Main::SendAsType::Message })
 		? altSession->sendAsPeers().resolveChosen(altChannel).get()
 		: nullptr;
@@ -1323,7 +1323,10 @@ bool HandleSendAsSelection(
 
 	if (isOtherAccount) {
 		if (const auto altChannel = chosenSession->data().channelLoaded(peerToChannel(channel->id));
-				altChannel && CheckAltChannel(altChannel, false) == AltChatState::Ok) {
+				altChannel
+				&& CheckAltChannel(altChannel, false) == AltChatState::Ok
+				&& chosenSession->sendAsPeers().shouldChooseNative(
+					{ altChannel, Main::SendAsType::Message })) {
 			const auto actualChosen = (altChannel->amAnonymous() && chosen == chosenSession->user())
 				? static_cast<not_null<PeerData*>>(altChannel)
 				: chosen;
