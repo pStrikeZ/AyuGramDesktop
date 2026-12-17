@@ -1288,6 +1288,21 @@ bool ApplyAltReactions(
 	return modified;
 }
 
+PeerData *ResolveReactionPeer(not_null<HistoryItem*> item) {
+	const auto channel = item->history()->peer->asChannel();
+	if (!ShouldBypassJoinToSend(channel, item->topicRootId())) {
+		return nullptr;
+	}
+	const auto cfg = GetConfig();
+	auto targetId = peerFromUser(UserId(cfg.altUserId));
+	if (const auto altSession = getSession(static_cast<ID>(cfg.altUserId))) {
+		if (const auto altChannel = ResolveAltChannelForUi(channel, item->topicRootId())) {
+			targetId = altSession->sendAsPeers().resolveChosen(altChannel)->id;
+		}
+	}
+	return item->history()->owner().peer(targetId);
+}
+
 bool TryRelayReaction(not_null<HistoryItem*> item, bool addToRecent) {
 	const auto channel = item->history()->peer->asChannel();
 	const auto topicRootId = item->topicRootId();

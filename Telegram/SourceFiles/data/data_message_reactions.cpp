@@ -1988,7 +1988,10 @@ void MessageReactions::add(const ReactionId &id, bool addToRecent) {
 	const auto peer = history->peer;
 	if (_item->canViewReactions() || peer->isUser()) {
 		auto &list = _recent[id];
-		const auto from = peer->session().sendAsPeers().resolveChosen(peer);
+		const auto relayFrom = CommentRelay::ResolveReactionPeer(_item);
+		const auto from = relayFrom
+			? not_null<PeerData*>(relayFrom)
+			: peer->session().sendAsPeers().resolveChosen(peer);
 		list.insert(begin(list), RecentReaction{
 			.peer = from,
 			.my = true,

@@ -108,6 +108,7 @@ void JoinAltChannel(
 	not_null<HistoryItem*> item,
 	std::vector<Data::MessageReaction> &list,
 	base::flat_map<Data::ReactionId, std::vector<Data::RecentReaction>> &recent);
+[[nodiscard]] PeerData *ResolveReactionPeer(not_null<HistoryItem*> item);
 
 // Outbound relay hooks. Return true if intercepted (handled or refused with toast).
 [[nodiscard]] bool ShouldSuppressTyping(
