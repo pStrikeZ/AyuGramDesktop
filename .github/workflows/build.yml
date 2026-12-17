@@ -236,14 +236,14 @@ jobs:
             /tmp/win-cross-cache/nuget
           key: ${{ steps.libs_key.outputs.key }}
 
-      - name: Cache Windows ${{ matrix.arch }} ccache
-        uses: actions/cache@v6
+      - name: Restore Windows ${{ matrix.arch }} ccache
+        id: restore_ccache
+        uses: actions/cache/restore@v6
         with:
           path: /tmp/win-ccache-${{ matrix.arch }}
-          key: win-ccache-${{ matrix.arch }}-lto-${{ inputs.enable_lto }}-${{ github.sha }}
+          key: win-ccache-${{ matrix.arch }}-lto-${{ inputs.enable_lto }}-${{ github.sha }}-${{ github.run_id }}
           restore-keys: |
             win-ccache-${{ matrix.arch }}-lto-${{ inputs.enable_lto }}-
-          save-always: true
 
       - name: Build Windows ${{ matrix.arch }} AyuGram.exe
         env:
@@ -260,6 +260,14 @@ jobs:
             BUILD_ARGS+=(--no-lto)
           fi
           Telegram/build/docker/win_cross/run.sh bash Telegram/build/docker/win_cross/build_win_cross.sh "${BUILD_ARGS[@]}"
+
+      - name: Save Windows ${{ matrix.arch }} ccache
+        if: always() && !cancelled() && steps.restore_ccache.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: /tmp/win-ccache-${{ matrix.arch }}
+          key: win-ccache-${{ matrix.arch }}-lto-${{ inputs.enable_lto }}-${{ github.sha }}-${{ github.run_id }}
 
       - name: Package Windows ${{ matrix.arch }} archive
         run: |
@@ -322,14 +330,14 @@ jobs:
           flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
           flatpak install --user -y --noninteractive flathub org.gnome.Platform//50 org.gnome.Sdk//50
 
-      - name: Cache Linux ccache
-        uses: actions/cache@v6
+      - name: Restore Linux ccache
+        id: restore_ccache
+        uses: actions/cache/restore@v6
         with:
           path: /tmp/linux-ccache
-          key: linux-ccache-lto-${{ inputs.enable_lto }}-${{ github.sha }}
+          key: linux-ccache-lto-${{ inputs.enable_lto }}-${{ github.sha }}-${{ github.run_id }}
           restore-keys: |
             linux-ccache-lto-${{ inputs.enable_lto }}-
-          save-always: true
 
       - name: Pull upstream centos_env image
         run: docker pull ghcr.io/telegramdesktop/tdesktop/centos_env@sha256:e5d454ea7e1ed05de63d0a46f5953ee0c44a5c82eca4d4094fd3565f1be83751
@@ -348,6 +356,14 @@ jobs:
           FP_OUT="out/flatpak/AyuGram-${{ steps.version.outputs.full }}-linux-x86_64.flatpak"
           mv out/flatpak/AyuGram-x86_64.flatpak "${FP_OUT}"
           ls -lh "${FP_OUT}"
+
+      - name: Save Linux ccache
+        if: always() && !cancelled() && steps.restore_ccache.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: /tmp/linux-ccache
+          key: linux-ccache-lto-${{ inputs.enable_lto }}-${{ github.sha }}-${{ github.run_id }}
 
       - name: Upload Linux x64 Flatpak artifact
         uses: actions/upload-artifact@v7
