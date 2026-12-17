@@ -10072,6 +10072,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_CommentRelayOnlyJoinToSend" = "Only When Join Required";
 "ayu_CommentRelaySkipAdmin" = "Skip Managed Groups";
 "ayu_CommentRelayOnlyRightInComments" = "Right-Align Only in Comments";
+"ayu_CommentRelayShowAltName" = "Show Relay Account Name";
 "ayu_CommentRelayMarkSection" = "Relay Mark";
 "ayu_CommentRelayMarkButton" = "Relayed Message Mark";
 "ayu_CommentRelayMarkPrompt" = "Relayed message mark (leave empty to hide)";

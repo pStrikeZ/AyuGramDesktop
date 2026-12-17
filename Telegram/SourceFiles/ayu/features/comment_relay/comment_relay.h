@@ -48,6 +48,7 @@ struct Config {
 	bool onlyJoinToSend = true;
 	bool skipAdminGroups = true;
 	bool onlyRightInComments = true;
+	bool showAltNameInBubble = true;
 	std::map<uint64, bool> chatMode;
 	QVector<uint64> groups;
 	QVector<uint64> excludeGroups;
@@ -102,6 +103,7 @@ void JoinAltChannel(
 [[nodiscard]] bool ShouldRightAlign(
 	not_null<const HistoryItem*> item,
 	bool isRepliesContext);
+[[nodiscard]] bool ShouldShowAltName(not_null<const HistoryItem*> item);
 [[nodiscard]] bool ApplyAltReactions(
 	not_null<HistoryItem*> item,
 	std::vector<Data::MessageReaction> &list,

@@ -169,6 +169,11 @@ void BuildContent(SectionBuilder &builder) {
 		tr::ayu_CommentRelayOnlyRightInComments(),
 		curCfg.onlyRightInComments,
 		[](CommentRelay::Config &c, bool v) { c.onlyRightInComments = v; });
+	addToggle(
+		u"ayu/relay_show_alt_name"_q,
+		tr::ayu_CommentRelayShowAltName(),
+		curCfg.showAltNameInBubble,
+		[](CommentRelay::Config &c, bool v) { c.showAltNameInBubble = v; });
 
 	builder.addSkip();
 	builder.addDivider();

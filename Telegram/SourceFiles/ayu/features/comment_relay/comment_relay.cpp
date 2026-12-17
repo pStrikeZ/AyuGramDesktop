@@ -151,6 +151,7 @@ void LoadConfigLocked(State &st, bool force) {
 	c.onlyJoinToSend = obj.value(u"only_join_to_send"_q).toBool(true);
 	c.skipAdminGroups = obj.value(u"skip_admin_groups"_q).toBool(true);
 	c.onlyRightInComments = obj.value(u"only_right_in_comments"_q).toBool(true);
+	c.showAltNameInBubble = obj.value(u"show_alt_name"_q).toBool(true);
 	const auto chatModeObj = obj.value(u"chat_mode"_q).toObject();
 	for (auto it = chatModeObj.begin(); it != chatModeObj.end(); ++it) {
 		bool ok = false;
@@ -191,6 +192,7 @@ void SaveConfigLocked(State &st) {
 	obj.insert(u"only_join_to_send"_q, st.cfg.onlyJoinToSend);
 	obj.insert(u"skip_admin_groups"_q, st.cfg.skipAdminGroups);
 	obj.insert(u"only_right_in_comments"_q, st.cfg.onlyRightInComments);
+	obj.insert(u"show_alt_name"_q, st.cfg.showAltNameInBubble);
 	QJsonObject chatModeObj;
 	for (const auto &[id, isAlt] : st.cfg.chatMode) {
 		chatModeObj.insert(QString::number(id), isAlt ? u"alt"_q : u"main"_q);
@@ -1160,6 +1162,10 @@ bool ShouldRightAlign(
 		return true;
 	}
 	return isRepliesContext || !GetConfig().onlyRightInComments;
+}
+
+bool ShouldShowAltName(not_null<const HistoryItem*> item) {
+	return IsRelayed(item) && GetConfig().showAltNameInBubble;
 }
 
 bool ShouldSuppressTyping(not_null<History*> history, MsgId topMsgId) {

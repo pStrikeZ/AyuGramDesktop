@@ -5939,7 +5939,7 @@ bool Message::hasFromName() const {
 		const auto peer = item->history()->peer;
 		if (hasOutLayout()
 			&& !item->from()->isChannel()
-			&& !CommentRelay::IsRelayed(item)) {
+			&& !CommentRelay::ShouldShowAltName(item)) {
 			if (peer->isSelf()) {
 				if (const auto forwarded = item->Get<HistoryMessageForwarded>()) {
 					return forwarded->savedFromSender
