@@ -115,6 +115,29 @@ if [ "$BUILD_BINARY" -eq 1 ]; then
 			-D "CMAKE_CXX_COMPILER_LAUNCHER=ccache"
 		)
 	fi
+	if [ -f "${REPO_ROOT}/cmake/external/boost/CMakeLists.txt" ] && grep -q 'find_package(Boost COMPONENTS regex REQUIRED)' "${REPO_ROOT}/cmake/external/boost/CMakeLists.txt"; then
+		python3 - "${REPO_ROOT}/cmake/external/boost/CMakeLists.txt" <<'PY'
+import sys
+from pathlib import Path
+p = Path(sys.argv[1])
+s = p.read_text()
+old = """    find_package(Boost COMPONENTS regex REQUIRED)
+    target_link_libraries(external_boost_regex INTERFACE Boost::regex)"""
+new = """    find_package(Boost COMPONENTS regex QUIET)
+    if (TARGET Boost::regex)
+        target_link_libraries(external_boost_regex INTERFACE Boost::regex)
+    else()
+        find_package(Boost REQUIRED)
+        if (TARGET Boost::headers)
+            target_link_libraries(external_boost_regex INTERFACE Boost::headers)
+        else()
+            target_link_libraries(external_boost_regex INTERFACE Boost::boost)
+        endif()
+    endif()"""
+if old in s:
+    p.write_text(s.replace(old, new, 1))
+PY
+	fi
 	echo "[flatpak] Building AyuGram binary (${LINUX_TARGET}, Qt 6) via ${DOCKER_IMAGE}..."
 	docker run "${DOCKER_ARGS[@]}" "${DOCKER_IMAGE}" \
 		/usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh \
