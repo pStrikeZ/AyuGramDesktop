@@ -1250,10 +1250,21 @@ std::vector<Main::SendAsPeer> BuildSendAsList(
 				});
 			}
 		} else if (channel->isMegagroup()) {
-			pushUnique({
-				.peer = altSession->user(),
-				.premiumRequired = false,
-			});
+			const auto isPublicGroup = !PublicUsername(channel).isEmpty();
+			const auto linked = channel->discussionLink();
+			const auto canJoinViaLinked = linked && (
+				!PublicUsername(linked).isEmpty()
+				|| [&] {
+					const auto altOrig = altSession->data().channelLoaded(
+						peerToChannel(linked->id));
+					return altOrig && altOrig->amIn();
+				}());
+			if (isPublicGroup || canJoinViaLinked) {
+				pushUnique({
+					.peer = altSession->user(),
+					.premiumRequired = false,
+				});
+			}
 		}
 	}
 	return result;
