@@ -1934,12 +1934,12 @@ bool TryRelayEditMessage(
 					}
 				}
 				if (done) {
-					done(requestId);
+					done(0);
 				}
-			}).fail([=](const MTP::Error &err, mtpRequestId requestId) {
+			}).fail([=](const MTP::Error &err, mtpRequestId) {
 				Ui::Toast::Show(u"Comment Relay: 编辑失败 (%1)"_q.arg(err.type()));
 				if (fail) {
-					fail(err.type(), requestId);
+					fail(err.type(), 0);
 				}
 			}).send();
 		},
