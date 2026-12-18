@@ -146,6 +146,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/features/comment_relay/comment_relay.h"
 #include "ayu/features/filters/filters_cache_controller.h"
 #include "ayu/ui/context_menu/context_menu.h"
 #include "ayu/ui/settings/filters/edit_filter.h"
@@ -6726,6 +6727,10 @@ bool CanSendReply(not_null<const HistoryItem*> item) {
 		return false;
 	}
 	const auto peer = item->history()->peer;
+	if (!item->savedSublist()
+		&& CommentRelay::ShouldBypassJoinToSend(peer->asChannel())) {
+		return true;
+	}
 	if (const auto topic = item->topic()) {
 		return Data::CanSendAnything(topic);
 	} else if (!Data::CanSendAnything(peer)) {

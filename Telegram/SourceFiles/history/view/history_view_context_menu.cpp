@@ -128,6 +128,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/features/comment_relay/comment_relay.h"
 #include "ayu/features/forward/ayu_forward.h"
 #include "ayu/ui/context_menu/context_menu.h"
 
@@ -836,9 +837,10 @@ bool AddReplyToMessageAction(
 			&& context != Context::Monoforum)) {
 		return false;
 	}
-	const auto canSendReply = topic
+	const auto canSendReply = (topic
 		? Data::CanSendAnything(topic)
-		: Data::CanSendAnything(peer);
+		: Data::CanSendAnything(peer))
+		|| CommentRelay::ShouldBypassJoinToSend(peer->asChannel());
 	const auto canReply = canSendReply || item->allowsForward();
 	if (!canReply) {
 		return false;

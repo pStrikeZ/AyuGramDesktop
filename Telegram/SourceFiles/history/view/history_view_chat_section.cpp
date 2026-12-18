@@ -166,6 +166,9 @@ constexpr auto kPsaAboutPrefix = "cloud_lng_about_psa_";
 		not_null<PeerData*> peer,
 		Data::ForumTopic *topic,
 		SendPermission permission) {
+	if (CommentRelay::ShouldBypassJoinToSend(peer->asChannel())) {
+		return true;
+	}
 	switch (permission) {
 	case SendPermission::Anything:
 		return topic
