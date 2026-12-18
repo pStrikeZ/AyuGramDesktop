@@ -4,6 +4,7 @@
 #include "ayu/ui/settings/settings_comment_relay.h"
 #include "ayu/ui/settings/settings_main.h"
 #include "ayu/ui/settings/settings_scheduled_read.h"
+#include "base/event_filter.h"
 #include "base/unique_qptr.h"
 #include "core/application.h"
 #include "core/core_settings.h"
@@ -17,12 +18,14 @@
 #include "styles/style_settings.h"
 #include "ui/boxes/single_choice_box.h"
 #include "ui/layers/generic_box.h"
+#include "ui/ui_utility.h"
 #include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/wrap/vertical_layout.h"
+#include "ui/wrap/vertical_layout_reorder.h"
 #include "window/window_session_controller.h"
 
 #include <QtCore/QDir>
@@ -169,6 +172,8 @@ void ShowCustomFontFilesBox(
 	const auto container = box->verticalLayout();
 	const auto dirty = box->lifetime().make_state<bool>(false);
 	const auto menu = box->lifetime().make_state<base::unique_qptr<Ui::PopupMenu>>();
+	const auto reorder = box->lifetime().make_state<std::unique_ptr<Ui::VerticalLayoutReorder>>();
+	const auto reorderLifetime = box->lifetime().make_state<rpl::lifetime>();
 
 	container->add(
 		object_ptr<Ui::FlatLabel>(
@@ -183,6 +188,9 @@ void ShowCustomFontFilesBox(
 
 	const auto rebuild = std::make_shared<Fn<void()>>();
 	*rebuild = [=] {
+		*menu = nullptr;
+		reorderLifetime->destroy();
+		reorder->reset();
 		while (listWrap->count() > 0) {
 			delete listWrap->widgetAt(0);
 		}
@@ -222,36 +230,13 @@ void ShowCustomFontFilesBox(
 					rpl::single(title),
 					rpl::single(label),
 					st::settingsButtonNoIcon);
-				btn->setClickedCallback([=] {
+				base::install_event_filter(btn, [=](not_null<QEvent*> e) {
+					if (e->type() != QEvent::ContextMenu) {
+						return base::EventFilterResult::Continue;
+					}
 					*menu = base::make_unique_q<Ui::PopupMenu>(
-						box,
-						st::popupMenuWithIcons);
-					if (i > 0) {
-						(*menu)->addAction(
-							tr::ayu_ModCustomFontFilesMoveUp(tr::now),
-							[=] {
-								auto updated = AyuModSettings::CustomFontFiles();
-								if (i > 0 && i < int(updated.size())) {
-									std::swap(updated[i], updated[i - 1]);
-									*dirty = true;
-									AyuModSettings::SetCustomFontFiles(std::move(updated));
-									(*rebuild)();
-								}
-							});
-					}
-					if (i + 1 < int(files.size())) {
-						(*menu)->addAction(
-							tr::ayu_ModCustomFontFilesMoveDown(tr::now),
-							[=] {
-								auto updated = AyuModSettings::CustomFontFiles();
-								if (i >= 0 && i + 1 < int(updated.size())) {
-									std::swap(updated[i], updated[i + 1]);
-									*dirty = true;
-									AyuModSettings::SetCustomFontFiles(std::move(updated));
-									(*rebuild)();
-								}
-							});
-					}
+						btn,
+						st::defaultPopupMenu);
 					if (!isBuiltIn) {
 						(*menu)->addAction(
 							tr::ayu_ModCustomFontWeightRegular(tr::now),
@@ -269,7 +254,9 @@ void ShowCustomFontFilesBox(
 												path,
 												w,
 												curBld);
-											(*rebuild)();
+											Ui::PostponeCall(box, [=] {
+												(*rebuild)();
+											});
 										}
 									}));
 							});
@@ -289,7 +276,9 @@ void ShowCustomFontFilesBox(
 												path,
 												curReg,
 												w);
-											(*rebuild)();
+											Ui::PostponeCall(box, [=] {
+												(*rebuild)();
+											});
 										}
 									}));
 							});
@@ -298,15 +287,43 @@ void ShowCustomFontFilesBox(
 						tr::ayu_ModCustomFontFilesRemove(tr::now),
 						[=] {
 							auto updated = AyuModSettings::CustomFontFiles();
-							if (i >= 0 && i < int(updated.size())) {
-								updated.erase(updated.begin() + i);
+							if (const auto it = ranges::find(updated, path);
+									it != end(updated)) {
+								updated.erase(it);
 								*dirty = true;
 								AyuModSettings::SetCustomFontFiles(std::move(updated));
-								(*rebuild)();
+								Ui::PostponeCall(box, [=] {
+									(*rebuild)();
+								});
 							}
 						});
 					(*menu)->popup(QCursor::pos());
+					return base::EventFilterResult::Cancel;
 				});
+			}
+			if (files.size() > 1) {
+				*reorder = std::make_unique<Ui::VerticalLayoutReorder>(listWrap);
+				(*reorder)->start();
+				(*reorder)->updates(
+				) | rpl::on_next([=](Ui::VerticalLayoutReorder::Single data) {
+					if (data.state == Ui::VerticalLayoutReorder::State::Applied) {
+						auto updated = AyuModSettings::CustomFontFiles();
+						if (data.oldPosition >= 0
+							&& data.newPosition >= 0
+							&& data.oldPosition < int(updated.size())
+							&& data.newPosition < int(updated.size())) {
+							base::reorder(
+								updated,
+								data.oldPosition,
+								data.newPosition);
+							*dirty = true;
+							AyuModSettings::SetCustomFontFiles(std::move(updated));
+							Ui::PostponeCall(box, [=] {
+								(*rebuild)();
+							});
+						}
+					}
+				}, *reorderLifetime);
 			}
 		}
 		listWrap->resizeToWidth(st::boxWideWidth);
@@ -346,6 +363,9 @@ void ShowCustomFontFilesBox(
 	};
 
 	Ui::AddSkip(container);
+	Ui::AddDivider(container);
+	Ui::AddSkip(container);
+
 	const auto addOpenSansBtn = container->add(
 		object_ptr<Ui::SettingsButton>(
 			container,
@@ -410,58 +430,6 @@ void ShowCustomFontFilesBox(
 				appendPaths(list);
 			}));
 	});
-	Ui::AddSkip(container);
-	Ui::AddDivider(container);
-	Ui::AddSkip(container);
-
-	const auto regularWeightBtn = AddButtonWithLabel(
-		container,
-		tr::ayu_ModCustomFontWeightRegular(),
-		rpl::single(rpl::empty)
-			| rpl::then(AyuModSettings::CustomFontFilesChanges())
-			| rpl::map([] {
-				return FormatFontWeightShort(
-					AyuModSettings::CustomFontWeight());
-			}),
-		st::settingsButtonNoIcon);
-	regularWeightBtn->setClickedCallback([=] {
-		ShowFontWeightPicker(
-			controller,
-			tr::ayu_ModCustomFontWeightRegular(),
-			AyuModSettings::CustomFontWeight(),
-			crl::guard(box, [=](int weight) {
-				if (weight != AyuModSettings::CustomFontWeight()) {
-					*dirty = true;
-					AyuModSettings::SetCustomFontWeight(weight);
-					(*rebuild)();
-				}
-			}));
-	});
-
-	const auto boldWeightBtn = AddButtonWithLabel(
-		container,
-		tr::ayu_ModCustomFontWeightBold(),
-		rpl::single(rpl::empty)
-			| rpl::then(AyuModSettings::CustomFontFilesChanges())
-			| rpl::map([] {
-				return FormatFontWeightShort(
-					AyuModSettings::CustomFontBoldWeight());
-			}),
-		st::settingsButtonNoIcon);
-	boldWeightBtn->setClickedCallback([=] {
-		ShowFontWeightPicker(
-			controller,
-			tr::ayu_ModCustomFontWeightBold(),
-			AyuModSettings::CustomFontBoldWeight(),
-			crl::guard(box, [=](int weight) {
-				if (weight != AyuModSettings::CustomFontBoldWeight()) {
-					*dirty = true;
-					AyuModSettings::SetCustomFontBoldWeight(weight);
-					(*rebuild)();
-				}
-			}));
-	});
-
 	Ui::AddSkip(container);
 
 	(*rebuild)();

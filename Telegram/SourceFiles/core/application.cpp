@@ -125,10 +125,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/ayu_settings.h"
 #include "ayu/features/streamer_mode/streamer_mode.h"
 
-namespace style {
-void SetCustomFontWeight(int normalWeight, int boldWeight);
-} // namespace style
-
 
 namespace Core {
 namespace {
@@ -339,9 +335,6 @@ void Application::run() {
 	style::SetCustomFont(modFont.isEmpty()
 		? settings().customFontFamily()
 		: modFont);
-	style::SetCustomFontWeight(
-		AyuModSettings::CustomFontWeight(),
-		AyuModSettings::CustomFontBoldWeight());
 	style::internal::StartFonts();
 
 	if (!Test::ApplyStartupOverrides()) {

@@ -68,8 +68,6 @@ bool gTwitterFixupxIv = true;
 std::vector<QString> gCustomFontFiles;
 rpl::event_stream<> gCustomFontFilesUpdates;
 base::flat_map<QString, QString> gCustomFontFamilyCache;
-int gCustomFontWeight = 0;
-int gCustomFontBoldWeight = 0;
 std::map<std::string, std::vector<int>> gCustomFontFileWeights;
 
 bool PatchSfntFvarWeight(
@@ -1401,8 +1399,6 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"archiveUnreadIndicatorsDisabled", gArchiveUnreadIndicatorsDisabled},
 		{"twitterFixupxIv", gTwitterFixupxIv},
 		{"customFontFiles", gCustomFontFiles},
-		{"customFontWeight", gCustomFontWeight},
-		{"customFontBoldWeight", gCustomFontBoldWeight},
 		{"customFontFileWeights", gCustomFontFileWeights},
 		{"messageShotSettings", s._messageShotSettings}
 	};
@@ -1525,8 +1521,6 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	gArchiveUnreadIndicatorsDisabled = ValueOr(j, "archiveUnreadIndicatorsDisabled", std::set<uint64>{});
 	gTwitterFixupxIv = ValueOr(j, "twitterFixupxIv", true);
 	gCustomFontFiles = ValueOr(j, "customFontFiles", std::vector<QString>{});
-	gCustomFontWeight = std::clamp(ValueOr(j, "customFontWeight", 0), 0, 900);
-	gCustomFontBoldWeight = std::clamp(ValueOr(j, "customFontBoldWeight", 0), 0, 900);
 	gCustomFontFileWeights = ValueOr(
 		j,
 		"customFontFileWeights",
@@ -1684,34 +1678,6 @@ QString InspectCustomFontFile(const QString &path) {
 		gCustomFontFamilyCache[path] = label;
 	}
 	return label;
-}
-
-int CustomFontWeight() {
-	return gCustomFontWeight;
-}
-
-void SetCustomFontWeight(int weight) {
-	weight = std::clamp(weight, 0, 900);
-	if (gCustomFontWeight == weight) {
-		return;
-	}
-	gCustomFontWeight = weight;
-	AyuSettings::save();
-	gCustomFontFilesUpdates.fire({});
-}
-
-int CustomFontBoldWeight() {
-	return gCustomFontBoldWeight;
-}
-
-void SetCustomFontBoldWeight(int weight) {
-	weight = std::clamp(weight, 0, 900);
-	if (gCustomFontBoldWeight == weight) {
-		return;
-	}
-	gCustomFontBoldWeight = weight;
-	AyuSettings::save();
-	gCustomFontFilesUpdates.fire({});
 }
 
 std::pair<int, int> CustomFontFileWeight(const QString &path) {
