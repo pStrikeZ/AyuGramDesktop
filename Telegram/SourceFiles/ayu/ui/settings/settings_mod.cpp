@@ -40,23 +40,6 @@ using namespace Builder;
 
 namespace {
 
-[[nodiscard]] QString FormatCustomFontFilesSummary(
-		const std::vector<QString> &files) {
-	if (files.empty()) {
-		return tr::ayu_FontDefault(tr::now);
-	}
-	if (files.size() == 1) {
-		const auto family = AyuModSettings::InspectCustomFontFile(files.front());
-		return family.isEmpty()
-			? QFileInfo(files.front()).fileName()
-			: family;
-	}
-	return tr::ayu_ModCustomFontFilesCount(
-		tr::now,
-		lt_item,
-		QString::number(files.size()));
-}
-
 constexpr int kFontWeightOptions[] = {
 	0, 100, 200, 300, 350, 400, 450, 500, 550, 600, 650, 700, 800, 900
 };
@@ -164,294 +147,305 @@ void ShowAddFontPathBox(
 	});
 }
 
-void ShowCustomFontFilesBox(
-		not_null<Ui::GenericBox*> box,
-		not_null<Window::SessionController*> controller) {
-	box->setTitle(tr::ayu_ModCustomFontFiles());
-	box->setWidth(st::boxWideWidth);
+void BuildCustomFontsContent(SectionBuilder &builder) {
+	const auto controller = builder.controller();
 
-	const auto container = box->verticalLayout();
-	const auto dirty = box->lifetime().make_state<bool>(false);
-	const auto menu = box->lifetime().make_state<base::unique_qptr<Ui::PopupMenu>>();
-	const auto reorder = box->lifetime().make_state<std::unique_ptr<Ui::VerticalLayoutReorder>>();
-	const auto reorderLifetime = box->lifetime().make_state<rpl::lifetime>();
+	builder.addSkip();
+	builder.add([=](const BuildContext &ctx) {
+		v::match(ctx, [=](const WidgetContext &wctx) {
+		const auto container = wctx.container;
+		const auto dirty = container->lifetime().make_state<bool>(false);
+		const auto menu = container->lifetime().make_state<base::unique_qptr<Ui::PopupMenu>>();
+		const auto reorder = container->lifetime().make_state<std::unique_ptr<Ui::VerticalLayoutReorder>>();
+		const auto reorderLifetime = container->lifetime().make_state<rpl::lifetime>();
 
-	container->add(
-		object_ptr<Ui::FlatLabel>(
-			container,
-			tr::ayu_ModCustomFontFilesAbout(),
-			st::boxDividerLabel),
-		st::defaultSubsectionTitlePadding);
-	Ui::AddSkip(container);
+		container->add(
+			object_ptr<Ui::FlatLabel>(
+				container,
+				tr::ayu_ModCustomFontFilesAbout(),
+				st::boxDividerLabel),
+			st::defaultSubsectionTitlePadding);
+		Ui::AddSkip(container);
 
-	const auto listWrap = container->add(
-		object_ptr<Ui::VerticalLayout>(container));
+		const auto listWrap = container->add(
+			object_ptr<Ui::VerticalLayout>(container));
 
-	const auto rebuild = std::make_shared<Fn<void()>>();
-	*rebuild = [=] {
-		*menu = nullptr;
-		reorderLifetime->destroy();
-		reorder->reset();
-		while (listWrap->count() > 0) {
-			delete listWrap->widgetAt(0);
-		}
-		const auto files = AyuModSettings::CustomFontFiles();
-		if (files.empty()) {
-			listWrap->add(
-				object_ptr<Ui::FlatLabel>(
-					listWrap,
-					tr::ayu_ModCustomFontFilesEmpty(),
-					st::boxDividerLabel),
-				st::defaultSubsectionTitlePadding);
-		} else {
-			for (auto i = 0; i != int(files.size()); ++i) {
-				const auto path = files[i];
-				const auto isBuiltIn = path.startsWith(u"builtin:"_q);
-				const auto displayName = isBuiltIn
-					? path.mid(8).trimmed()
-					: QFileInfo(path).fileName();
-				const auto title = QString::number(i + 1)
-					+ u". "_q
-					+ displayName;
-				const auto family = AyuModSettings::InspectCustomFontFile(path);
-				const auto [fileRegW, fileBldW] = AyuModSettings::CustomFontFileWeight(path);
-				auto label = isBuiltIn
-					? tr::ayu_ModCustomFontFilesBuiltIn(tr::now)
-					: (family.isEmpty()
-						? tr::ayu_ModCustomFontFilesMissing(tr::now)
-						: family);
-				if (!isBuiltIn && (fileRegW > 0 || fileBldW > 0)) {
-					label += u" · "_q
-						+ FormatFontWeightShort(fileRegW)
-						+ u"/"_q
-						+ FormatFontWeightShort(fileBldW);
+		Ui::AddSkip(container);
+		Ui::AddDivider(container);
+		Ui::AddSkip(container);
+
+		const auto actionsWrap = container->add(
+			object_ptr<Ui::VerticalLayout>(container));
+
+		const auto rebuild = std::make_shared<Fn<void()>>();
+		const auto appendPaths = [=](const std::vector<QString> &paths) {
+			auto updated = AyuModSettings::CustomFontFiles();
+			auto added = false;
+			for (const auto &path : paths) {
+				if (ranges::find(updated, path) == end(updated)) {
+					updated.push_back(path);
+					added = true;
 				}
-				const auto btn = AddButtonWithLabel(
-					listWrap,
-					rpl::single(title),
-					rpl::single(label),
-					st::settingsButton,
-					{ &st::stickersReorderIcon });
-				base::install_event_filter(btn, [=](not_null<QEvent*> e) {
-					if (e->type() != QEvent::ContextMenu) {
-						return base::EventFilterResult::Continue;
-					}
-					*menu = base::make_unique_q<Ui::PopupMenu>(
-						box->window(),
-						st::defaultPopupMenu);
-					(*menu)->setDestroyedCallback(crl::guard(box, [=] {
-						Ui::PostponeCall(box, [=] {
-							if (const auto w = box->window()) {
-								w->update();
-								for (const auto child : w->findChildren<QWidget*>()) {
-									if (child->isVisible()) {
-										child->update();
-									}
-								}
-							}
-						});
-					}));
-					if (!isBuiltIn) {
-						(*menu)->addAction(
-							tr::ayu_ModCustomFontWeightRegular(tr::now),
-							[=] {
-								const auto [curReg, curBld] =
-									AyuModSettings::CustomFontFileWeight(path);
-								ShowFontWeightPicker(
-									controller,
-									tr::ayu_ModCustomFontWeightRegular(),
-									curReg,
-									crl::guard(box, [=](int w) {
-										if (w != curReg) {
-											*dirty = true;
-											AyuModSettings::SetCustomFontFileWeight(
-												path,
-												w,
-												curBld);
-											Ui::PostponeCall(box, [=] {
-												(*rebuild)();
-											});
-										}
-									}));
-							});
-						(*menu)->addAction(
-							tr::ayu_ModCustomFontWeightBold(tr::now),
-							[=] {
-								const auto [curReg, curBld] =
-									AyuModSettings::CustomFontFileWeight(path);
-								ShowFontWeightPicker(
-									controller,
-									tr::ayu_ModCustomFontWeightBold(),
-									curBld,
-									crl::guard(box, [=](int w) {
-										if (w != curBld) {
-											*dirty = true;
-											AyuModSettings::SetCustomFontFileWeight(
-												path,
-												curReg,
-												w);
-											Ui::PostponeCall(box, [=] {
-												(*rebuild)();
-											});
-										}
-									}));
-							});
-					}
-					(*menu)->addAction(
-						tr::ayu_ModCustomFontFilesRemove(tr::now),
-						[=] {
-							auto updated = AyuModSettings::CustomFontFiles();
-							if (const auto it = ranges::find(updated, path);
-									it != end(updated)) {
-								updated.erase(it);
-								*dirty = true;
-								AyuModSettings::SetCustomFontFiles(std::move(updated));
-								Ui::PostponeCall(box, [=] {
-									(*rebuild)();
-								});
-							}
-						});
-					(*menu)->popup(QCursor::pos());
-					return base::EventFilterResult::Cancel;
-				});
 			}
-			if (files.size() > 1) {
-				*reorder = std::make_unique<Ui::VerticalLayoutReorder>(listWrap);
-				(*reorder)->start();
-				(*reorder)->updates(
-				) | rpl::on_next([=](Ui::VerticalLayoutReorder::Single data) {
-					if (data.state == Ui::VerticalLayoutReorder::State::Applied) {
-						auto updated = AyuModSettings::CustomFontFiles();
-						if (data.oldPosition >= 0
-							&& data.newPosition >= 0
-							&& data.oldPosition < int(updated.size())
-							&& data.newPosition < int(updated.size())) {
-							base::reorder(
-								updated,
-								data.oldPosition,
-								data.newPosition);
-							*dirty = true;
-							AyuModSettings::SetCustomFontFiles(std::move(updated));
-							Ui::PostponeCall(box, [=] {
-								(*rebuild)();
-							});
-						}
-					}
-				}, *reorderLifetime);
-			}
-		}
-		listWrap->resizeToWidth(st::boxWideWidth);
-
-		box->clearButtons();
-		if (*dirty) {
-			box->addButton(tr::ayu_ModCustomFontFilesRestart(), [] {
-				Core::Restart();
-			});
-		}
-		box->addButton(tr::lng_close(), [=] {
-			box->closeBox();
-		});
-		if (!files.empty()) {
-			box->addLeftButton(tr::ayu_ModCustomFontFilesClear(), [=] {
+			if (added) {
 				*dirty = true;
-				AyuModSettings::SetCustomFontFiles({});
+				AyuModSettings::SetCustomFontFiles(std::move(updated));
 				(*rebuild)();
-			});
-		}
-	};
-
-	const auto appendPaths = [=](const std::vector<QString> &paths) {
-		auto updated = AyuModSettings::CustomFontFiles();
-		auto added = false;
-		for (const auto &path : paths) {
-			if (ranges::find(updated, path) == end(updated)) {
-				updated.push_back(path);
-				added = true;
 			}
-		}
-		if (added) {
-			*dirty = true;
-			AyuModSettings::SetCustomFontFiles(std::move(updated));
-			(*rebuild)();
-		}
-	};
+		};
 
-	Ui::AddSkip(container);
-	Ui::AddDivider(container);
-	Ui::AddSkip(container);
-
-	const auto addOpenSansBtn = container->add(
-		object_ptr<Ui::SettingsButton>(
-			container,
-			tr::ayu_ModCustomFontFilesAddOpenSans(),
-			st::settingsButtonNoIcon));
-	addOpenSansBtn->setClickedCallback([=] {
-		appendPaths({ u"builtin:Open Sans"_q });
-	});
-	const auto addSystemBtn = container->add(
-		object_ptr<Ui::SettingsButton>(
-			container,
-			tr::ayu_ModCustomFontFilesAddSystem(),
-			st::settingsButtonNoIcon));
-	addSystemBtn->setClickedCallback([=] {
-		const auto filter = u"Font Files (*.ttf *.otf *.ttc *.otc);;All Files (*)"_q;
-		const auto paths = QFileDialog::getOpenFileNames(
-			box.get(),
-			tr::ayu_ModCustomFontFilesAddSystem(tr::now),
-			DefaultSystemFontsDir(),
-			filter,
-			nullptr,
-			QFileDialog::DontUseNativeDialog);
-		if (!paths.isEmpty()) {
-			auto list = std::vector<QString>();
-			list.reserve(paths.size());
-			for (const auto &p : paths) {
-				list.push_back(QDir::cleanPath(p));
-			}
-			appendPaths(list);
-		}
-	});
-	const auto addPathBtn = container->add(
-		object_ptr<Ui::SettingsButton>(
-			container,
-			tr::ayu_ModCustomFontFilesAddPath(),
-			st::settingsButtonNoIcon));
-	addPathBtn->setClickedCallback([=] {
-		controller->show(Box(
-			ShowAddFontPathBox,
-			crl::guard(box, appendPaths)));
-	});
-	const auto addBtn = container->add(
-		object_ptr<Ui::SettingsButton>(
-			container,
-			tr::ayu_ModCustomFontFilesAdd(),
-			st::settingsButtonNoIcon));
-	addBtn->setClickedCallback([=] {
-		const auto filter = u"Font Files (*.ttf *.otf *.ttc *.otc);;All Files (*)"_q;
-		FileDialog::GetOpenPaths(
-			box.get(),
-			tr::ayu_ModCustomFontFilesAdd(tr::now),
-			filter,
-			crl::guard(box, [=](FileDialog::OpenResult &&result) {
-				if (result.paths.isEmpty()) {
-					return;
-				}
+		const auto addOpenSansBtn = actionsWrap->add(
+			object_ptr<Ui::SettingsButton>(
+				actionsWrap,
+				tr::ayu_ModCustomFontFilesAddOpenSans(),
+				st::settingsButtonNoIcon));
+		addOpenSansBtn->setClickedCallback([=] {
+			appendPaths({ u"builtin:Open Sans"_q });
+		});
+		const auto addSystemBtn = actionsWrap->add(
+			object_ptr<Ui::SettingsButton>(
+				actionsWrap,
+				tr::ayu_ModCustomFontFilesAddSystem(),
+				st::settingsButtonNoIcon));
+		addSystemBtn->setClickedCallback([=] {
+			const auto filter = u"Font Files (*.ttf *.otf *.ttc *.otc);;All Files (*)"_q;
+			const auto paths = QFileDialog::getOpenFileNames(
+				container.get(),
+				tr::ayu_ModCustomFontFilesAddSystem(tr::now),
+				DefaultSystemFontsDir(),
+				filter,
+				nullptr,
+				QFileDialog::DontUseNativeDialog);
+			if (!paths.isEmpty()) {
 				auto list = std::vector<QString>();
-				list.reserve(result.paths.size());
-				for (const auto &p : result.paths) {
+				list.reserve(paths.size());
+				for (const auto &p : paths) {
 					list.push_back(QDir::cleanPath(p));
 				}
 				appendPaths(list);
-			}));
-	});
-	Ui::AddSkip(container);
+			}
+		});
+		const auto addPathBtn = actionsWrap->add(
+			object_ptr<Ui::SettingsButton>(
+				actionsWrap,
+				tr::ayu_ModCustomFontFilesAddPath(),
+				st::settingsButtonNoIcon));
+		addPathBtn->setClickedCallback([=] {
+			controller->show(Box(
+				ShowAddFontPathBox,
+				crl::guard(container, appendPaths)));
+		});
+		const auto addBtn = actionsWrap->add(
+			object_ptr<Ui::SettingsButton>(
+				actionsWrap,
+				tr::ayu_ModCustomFontFilesAdd(),
+				st::settingsButtonNoIcon));
+		addBtn->setClickedCallback([=] {
+			const auto filter = u"Font Files (*.ttf *.otf *.ttc *.otc);;All Files (*)"_q;
+			FileDialog::GetOpenPaths(
+				container.get(),
+				tr::ayu_ModCustomFontFilesAdd(tr::now),
+				filter,
+				crl::guard(container, [=](FileDialog::OpenResult &&result) {
+					if (result.paths.isEmpty()) {
+						return;
+					}
+					auto list = std::vector<QString>();
+					list.reserve(result.paths.size());
+					for (const auto &p : result.paths) {
+						list.push_back(QDir::cleanPath(p));
+					}
+					appendPaths(list);
+				}));
+		});
 
-	(*rebuild)();
+		const auto footerWrap = container->add(
+			object_ptr<Ui::VerticalLayout>(container));
+
+		*rebuild = [=] {
+			*menu = nullptr;
+			reorderLifetime->destroy();
+			reorder->reset();
+			while (listWrap->count() > 0) {
+				delete listWrap->widgetAt(0);
+			}
+			while (footerWrap->count() > 0) {
+				delete footerWrap->widgetAt(0);
+			}
+			const auto files = AyuModSettings::CustomFontFiles();
+			if (files.empty()) {
+				listWrap->add(
+					object_ptr<Ui::FlatLabel>(
+						listWrap,
+						tr::ayu_ModCustomFontFilesEmpty(),
+						st::boxDividerLabel),
+					st::defaultSubsectionTitlePadding);
+			} else {
+				for (auto i = 0; i != int(files.size()); ++i) {
+					const auto path = files[i];
+					const auto isBuiltIn = path.startsWith(u"builtin:"_q);
+					const auto displayName = isBuiltIn
+						? path.mid(8).trimmed()
+						: QFileInfo(path).fileName();
+					const auto title = QString::number(i + 1)
+						+ u". "_q
+						+ displayName;
+					const auto family = AyuModSettings::InspectCustomFontFile(path);
+					const auto [fileRegW, fileBldW] = AyuModSettings::CustomFontFileWeight(path);
+					auto label = isBuiltIn
+						? tr::ayu_ModCustomFontFilesBuiltIn(tr::now)
+						: (family.isEmpty()
+							? tr::ayu_ModCustomFontFilesMissing(tr::now)
+							: family);
+					if (!isBuiltIn && (fileRegW > 0 || fileBldW > 0)) {
+						label += u" · "_q
+							+ FormatFontWeightShort(fileRegW)
+							+ u"/"_q
+							+ FormatFontWeightShort(fileBldW);
+					}
+					const auto btn = AddButtonWithLabel(
+						listWrap,
+						rpl::single(title),
+						rpl::single(label),
+						st::settingsButton,
+						{ &st::stickersReorderIcon });
+					base::install_event_filter(btn, [=](not_null<QEvent*> e) {
+						if (e->type() != QEvent::ContextMenu) {
+							return base::EventFilterResult::Continue;
+						}
+						*menu = base::make_unique_q<Ui::PopupMenu>(
+							btn,
+							st::defaultPopupMenu);
+						if (!isBuiltIn) {
+							(*menu)->addAction(
+								tr::ayu_ModCustomFontWeightRegular(tr::now),
+								[=] {
+									const auto [curReg, curBld] =
+										AyuModSettings::CustomFontFileWeight(path);
+									ShowFontWeightPicker(
+										controller,
+										tr::ayu_ModCustomFontWeightRegular(),
+										curReg,
+										crl::guard(container, [=](int w) {
+											if (w != curReg) {
+												*dirty = true;
+												AyuModSettings::SetCustomFontFileWeight(
+													path,
+													w,
+													curBld);
+												Ui::PostponeCall(container, [=] {
+													(*rebuild)();
+												});
+											}
+										}));
+								});
+							(*menu)->addAction(
+								tr::ayu_ModCustomFontWeightBold(tr::now),
+								[=] {
+									const auto [curReg, curBld] =
+										AyuModSettings::CustomFontFileWeight(path);
+									ShowFontWeightPicker(
+										controller,
+										tr::ayu_ModCustomFontWeightBold(),
+										curBld,
+										crl::guard(container, [=](int w) {
+											if (w != curBld) {
+												*dirty = true;
+												AyuModSettings::SetCustomFontFileWeight(
+													path,
+													curReg,
+													w);
+												Ui::PostponeCall(container, [=] {
+													(*rebuild)();
+												});
+											}
+										}));
+								});
+						}
+						(*menu)->addAction(
+							tr::ayu_ModCustomFontFilesRemove(tr::now),
+							[=] {
+								auto updated = AyuModSettings::CustomFontFiles();
+								if (const auto it = ranges::find(updated, path);
+										it != end(updated)) {
+									updated.erase(it);
+									*dirty = true;
+									AyuModSettings::SetCustomFontFiles(std::move(updated));
+									Ui::PostponeCall(container, [=] {
+										(*rebuild)();
+									});
+								}
+							});
+						(*menu)->popup(QCursor::pos());
+						return base::EventFilterResult::Cancel;
+					});
+				}
+				if (files.size() > 1) {
+					*reorder = std::make_unique<Ui::VerticalLayoutReorder>(listWrap);
+					(*reorder)->start();
+					(*reorder)->updates(
+					) | rpl::on_next([=](Ui::VerticalLayoutReorder::Single data) {
+						if (data.state == Ui::VerticalLayoutReorder::State::Applied) {
+							auto updated = AyuModSettings::CustomFontFiles();
+							if (data.oldPosition >= 0
+								&& data.newPosition >= 0
+								&& data.oldPosition < int(updated.size())
+								&& data.newPosition < int(updated.size())) {
+								base::reorder(
+									updated,
+									data.oldPosition,
+									data.newPosition);
+								*dirty = true;
+								AyuModSettings::SetCustomFontFiles(std::move(updated));
+								Ui::PostponeCall(container, [=] {
+									(*rebuild)();
+								});
+							}
+						}
+					}, *reorderLifetime);
+				}
+			}
+			if (!files.empty() || *dirty) {
+				Ui::AddSkip(footerWrap);
+				Ui::AddDivider(footerWrap);
+				Ui::AddSkip(footerWrap);
+				if (*dirty) {
+					const auto restartBtn = footerWrap->add(
+						object_ptr<Ui::SettingsButton>(
+							footerWrap,
+							tr::ayu_ModCustomFontFilesRestart(),
+							st::settingsButtonNoIcon));
+					restartBtn->setClickedCallback([] {
+						Core::Restart();
+					});
+				}
+				if (!files.empty()) {
+					const auto clearBtn = footerWrap->add(
+						object_ptr<Ui::SettingsButton>(
+							footerWrap,
+							tr::ayu_ModCustomFontFilesClear(),
+							st::settingsAttentionButton));
+					clearBtn->setClickedCallback([=] {
+						*dirty = true;
+						AyuModSettings::SetCustomFontFiles({});
+						(*rebuild)();
+					});
+				}
+			}
+			if (container->width() > 0) {
+				listWrap->resizeToWidth(container->width());
+				footerWrap->resizeToWidth(container->width());
+			}
+		};
+
+		(*rebuild)();
+		}, [&](const SearchContext &) {
+		});
+	});
+	builder.addSkip();
 }
 
 void BuildContent(SectionBuilder &builder) {
-	const auto controller = builder.controller();
-
 	builder.addSkip();
 	builder.addSectionButton({
 		.title = tr::ayu_CategoryCommentRelay(),
@@ -462,6 +456,11 @@ void BuildContent(SectionBuilder &builder) {
 		.title = tr::ayu_CategoryScheduledRead(),
 		.targetSection = AyuScheduledRead::Id(),
 		.icon = { &st::menuIconSchedule },
+	});
+	builder.addSectionButton({
+		.title = tr::ayu_ModCustomFontFiles(),
+		.targetSection = AyuCustomFonts::Id(),
+		.icon = { &st::menuIconFont },
 	});
 
 	builder.addSkip();
@@ -479,22 +478,6 @@ void BuildContent(SectionBuilder &builder) {
 				!AyuModSettings::TwitterFixupxIv());
 		},
 	});
-	builder.addButton({
-		.id = u"ayu/mod_custom_font_files"_q,
-		.title = tr::ayu_ModCustomFontFiles(),
-		.st = &st::settingsButtonNoIcon,
-		.label = rpl::single(
-			rpl::empty
-		) | rpl::then(
-			AyuModSettings::CustomFontFilesChanges()
-		) | rpl::map([] {
-			return FormatCustomFontFilesSummary(
-				AyuModSettings::CustomFontFiles());
-		}),
-		.onClick = [=] {
-			controller->show(Box(ShowCustomFontFilesBox, controller));
-		},
-	});
 	builder.addSkip();
 }
 
@@ -505,6 +488,15 @@ const auto kMeta = BuildHelper({
 	.icon = &st::menuIconExperimental,
 }, [](SectionBuilder &builder) {
 	BuildContent(builder);
+});
+
+const auto kCustomFontsMeta = BuildHelper({
+	.id = AyuCustomFonts::Id(),
+	.parentId = AyuMod::Id(),
+	.title = &tr::ayu_ModCustomFontFiles,
+	.icon = &st::menuIconFont,
+}, [](SectionBuilder &builder) {
+	BuildCustomFontsContent(builder);
 });
 
 } // namespace
@@ -528,6 +520,27 @@ void AyuMod::setupContent() {
 
 Type AyuModId() {
 	return AyuMod::Id();
+}
+
+rpl::producer<QString> AyuCustomFonts::title() {
+	return tr::ayu_ModCustomFontFiles();
+}
+
+AyuCustomFonts::AyuCustomFonts(
+	QWidget *parent,
+	not_null<Window::SessionController*> controller)
+: Section(parent, controller) {
+	setupContent();
+}
+
+void AyuCustomFonts::setupContent() {
+	const auto content = Ui::CreateChild<Ui::VerticalLayout>(this);
+	build(content, kCustomFontsMeta.build);
+	Ui::ResizeFitChild(this, content);
+}
+
+Type AyuCustomFontsId() {
+	return AyuCustomFonts::Id();
 }
 
 } // namespace Settings

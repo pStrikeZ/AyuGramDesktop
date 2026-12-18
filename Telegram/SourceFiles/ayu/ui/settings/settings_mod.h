@@ -19,4 +19,19 @@ private:
 
 [[nodiscard]] Type AyuModId();
 
+class AyuCustomFonts : public Section<AyuCustomFonts> {
+public:
+	AyuCustomFonts(
+		QWidget *parent,
+		not_null<Window::SessionController*> controller);
+
+	[[nodiscard]] rpl::producer<QString> title() override;
+
+private:
+	void setupContent();
+
+};
+
+[[nodiscard]] Type AyuCustomFontsId();
+
 } // namespace Settings
