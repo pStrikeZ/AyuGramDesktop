@@ -201,6 +201,8 @@ void AyuLanguage::applyBuiltinTranslations() {
 		"按順序載入並依序回退：第一個字體作為主介面字體，缺字自動回退到後續字體。修改後需重新啟動生效。");
 	apply("ayu_ModCustomFontFilesEmpty", "未添加自定义字体文件。", "未新增自訂字體檔案。");
 	apply("ayu_ModCustomFontFilesAdd", "添加字体文件...", "新增字體檔案...");
+	apply("ayu_ModCustomFontFilesAddSystem", "从系统字体目录添加...", "從系統字體目錄新增...");
+	apply("ayu_ModCustomFontFilesSearch", "搜索字体文件名（如 SourceHan、Noto）...", "搜尋字體檔名（如 SourceHan、Noto）...");
 	apply("ayu_ModCustomFontFilesMoveUp", "上移", "上移");
 	apply("ayu_ModCustomFontFilesMoveDown", "下移", "下移");
 	apply("ayu_ModCustomFontFilesRemove", "移除", "移除");

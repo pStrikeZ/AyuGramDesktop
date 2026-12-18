@@ -10116,6 +10116,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_ModCustomFontFilesAbout" = "Loaded in order with fallback. The first font is the primary UI font; missing glyphs fall back to subsequent fonts. Restart required.";
 "ayu_ModCustomFontFilesEmpty" = "No custom font files added.";
 "ayu_ModCustomFontFilesAdd" = "Add Font Files...";
+"ayu_ModCustomFontFilesAddSystem" = "Add from System Fonts...";
+"ayu_ModCustomFontFilesSearch" = "Search font files (e.g. SourceHan, Noto)...";
 "ayu_ModCustomFontFilesMoveUp" = "Move Up";
 "ayu_ModCustomFontFilesMoveDown" = "Move Down";
 "ayu_ModCustomFontFilesRemove" = "Remove";

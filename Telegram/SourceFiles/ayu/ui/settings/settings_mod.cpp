@@ -18,11 +18,15 @@
 #include "ui/layers/generic_box.h"
 #include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
+#include "ui/widgets/checkbox.h"
+#include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/wrap/vertical_layout.h"
 #include "window/window_session_controller.h"
 
+#include <QtCore/QDir>
+#include <QtCore/QDirIterator>
 #include <QtCore/QFileInfo>
 #include <QtGui/QCursor>
 
@@ -49,7 +53,143 @@ namespace {
 		QString::number(files.size()));
 }
 
-void ShowCustomFontFilesBox(not_null<Ui::GenericBox*> box) {
+[[nodiscard]] std::vector<QString> ScanSystemFontFiles() {
+	auto dirs = QStringList();
+#ifdef Q_OS_WIN
+	const auto winDir = QString::fromLocal8Bit(qgetenv("WINDIR"));
+	dirs.push_back((winDir.isEmpty() ? u"C:/Windows"_q : winDir) + u"/Fonts"_q);
+	if (const auto localAppData = QString::fromLocal8Bit(qgetenv("LOCALAPPDATA"));
+			!localAppData.isEmpty()) {
+		dirs.push_back(localAppData + u"/Microsoft/Windows/Fonts"_q);
+	}
+#elif defined Q_OS_MAC
+	dirs.push_back(u"/System/Library/Fonts"_q);
+	dirs.push_back(u"/Library/Fonts"_q);
+	dirs.push_back(QDir::homePath() + u"/Library/Fonts"_q);
+#else
+	dirs.push_back(u"/run/host/fonts"_q);
+	dirs.push_back(u"/run/host/user-fonts"_q);
+	dirs.push_back(u"/usr/share/fonts"_q);
+	dirs.push_back(u"/usr/local/share/fonts"_q);
+	dirs.push_back(QDir::homePath() + u"/.local/share/fonts"_q);
+	dirs.push_back(QDir::homePath() + u"/.fonts"_q);
+#endif
+	const auto filters = QStringList{
+		u"*.ttf"_q,
+		u"*.otf"_q,
+		u"*.ttc"_q,
+		u"*.otc"_q,
+	};
+	auto seen = base::flat_set<QString>();
+	auto result = std::vector<QString>();
+	for (const auto &dir : dirs) {
+		if (!QDir(dir).exists()) {
+			continue;
+		}
+		auto it = QDirIterator(
+			dir,
+			filters,
+			QDir::Files | QDir::Readable,
+			QDirIterator::Subdirectories);
+		while (it.hasNext()) {
+			const auto path = QDir::cleanPath(it.next());
+			const auto key = path.toLower();
+			if (seen.emplace(key).second) {
+				result.push_back(path);
+			}
+		}
+	}
+	ranges::sort(result, [](const QString &a, const QString &b) {
+		return QFileInfo(a).fileName().compare(
+			QFileInfo(b).fileName(),
+			Qt::CaseInsensitive) < 0;
+	});
+	return result;
+}
+
+void ShowSystemFontFilesPicker(
+		not_null<Ui::GenericBox*> box,
+		Fn<void(std::vector<QString>)> onPicked) {
+	box->setTitle(tr::ayu_ModCustomFontFilesAddSystem());
+	box->setWidth(st::boxWideWidth);
+
+	const auto container = box->verticalLayout();
+	const auto allFiles = std::make_shared<std::vector<QString>>(
+		ScanSystemFontFiles());
+	const auto selected = std::make_shared<std::vector<QString>>();
+
+	const auto search = container->add(
+		object_ptr<Ui::InputField>(
+			container,
+			st::defaultInputField,
+			tr::ayu_ModCustomFontFilesSearch()),
+		st::boxRowPadding);
+	Ui::AddSkip(container);
+
+	const auto listWrap = container->add(
+		object_ptr<Ui::VerticalLayout>(container));
+
+	const auto rebuild = [=] {
+		while (listWrap->count() > 0) {
+			delete listWrap->widgetAt(0);
+		}
+		const auto query = search->getLastText().trimmed();
+		auto shown = 0;
+		constexpr auto kMaxShown = 80;
+		for (const auto &path : *allFiles) {
+			const auto name = QFileInfo(path).fileName();
+			if (!query.isEmpty()
+				&& !name.contains(query, Qt::CaseInsensitive)) {
+				continue;
+			}
+			const auto isChecked = ranges::contains(*selected, path);
+			const auto check = listWrap->add(
+				object_ptr<Ui::Checkbox>(
+					listWrap,
+					name,
+					isChecked,
+					st::defaultCheckbox),
+				st::boxRowPadding);
+			check->checkedChanges(
+			) | rpl::on_next([=](bool checked) {
+				if (checked) {
+					if (!ranges::contains(*selected, path)) {
+						selected->push_back(path);
+					}
+				} else {
+					selected->erase(
+						ranges::remove(*selected, path),
+						selected->end());
+				}
+			}, check->lifetime());
+			if (++shown >= kMaxShown) {
+				break;
+			}
+		}
+		listWrap->resizeToWidth(st::boxWideWidth);
+	};
+
+	search->changes() | rpl::on_next(rebuild, search->lifetime());
+	rebuild();
+
+	box->setFocusCallback([=] {
+		search->setFocusFast();
+	});
+	box->addButton(tr::lng_settings_save(), [=] {
+		const auto picked = *selected;
+		box->closeBox();
+		if (!picked.empty() && onPicked) {
+			onPicked(picked);
+		}
+	});
+	box->addButton(tr::lng_cancel(), [=] {
+		box->closeBox();
+	});
+}
+
+void ShowCustomFontFilesBox(
+		not_null<Ui::GenericBox*> box,
+		not_null<Window::SessionController*> controller) {
 	box->setTitle(tr::ayu_ModCustomFontFiles());
 	box->setWidth(st::boxWideWidth);
 
@@ -162,6 +302,30 @@ void ShowCustomFontFilesBox(not_null<Ui::GenericBox*> box) {
 	};
 
 	Ui::AddSkip(container);
+	const auto addSystemBtn = container->add(
+		object_ptr<Ui::SettingsButton>(
+			container,
+			tr::ayu_ModCustomFontFilesAddSystem(),
+			st::settingsButtonNoIcon));
+	addSystemBtn->setClickedCallback([=] {
+		controller->show(Box(
+			ShowSystemFontFilesPicker,
+			crl::guard(box, [=](std::vector<QString> paths) {
+				auto updated = AyuModSettings::CustomFontFiles();
+				auto added = false;
+				for (const auto &path : paths) {
+					if (ranges::find(updated, path) == end(updated)) {
+						updated.push_back(path);
+						added = true;
+					}
+				}
+				if (added) {
+					*dirty = true;
+					AyuModSettings::SetCustomFontFiles(std::move(updated));
+					(*rebuild)();
+				}
+			})));
+	});
 	const auto addBtn = container->add(
 		object_ptr<Ui::SettingsButton>(
 			container,
@@ -240,7 +404,7 @@ void BuildContent(SectionBuilder &builder) {
 				AyuModSettings::CustomFontFiles());
 		}),
 		.onClick = [=] {
-			controller->show(Box(ShowCustomFontFilesBox));
+			controller->show(Box(ShowCustomFontFilesBox, controller));
 		},
 	});
 	builder.addSkip();
