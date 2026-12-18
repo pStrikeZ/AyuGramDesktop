@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QtCore/QString>
+#include <utility>
 #include <vector>
 
 #include "rpl/producer.h"

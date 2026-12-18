@@ -23,6 +23,9 @@
 #include "lang_auto.h"
 #include "tray.h"
 
+#include <algorithm>
+#include <map>
+
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
 #include <QtCore/QSaveFile>

@@ -4,6 +4,7 @@
 #include "ayu/ui/settings/settings_comment_relay.h"
 #include "ayu/ui/settings/settings_main.h"
 #include "ayu/ui/settings/settings_scheduled_read.h"
+#include "base/algorithm.h"
 #include "base/event_filter.h"
 #include "base/unique_qptr.h"
 #include "core/application.h"
@@ -81,7 +82,7 @@ void ShowFontWeightPicker(
 	}
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		SingleChoiceBox(box, SingleChoiceBoxArgs{
-			.title = std::move(title),
+			.title = title,
 			.options = options,
 			.initialSelection = initial,
 			.callback = [=](int index) {
