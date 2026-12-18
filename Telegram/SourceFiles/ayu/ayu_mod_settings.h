@@ -21,4 +21,7 @@ void SetCustomFontWeight(int weight);
 [[nodiscard]] int CustomFontBoldWeight();
 void SetCustomFontBoldWeight(int weight);
 
+[[nodiscard]] std::pair<int, int> CustomFontFileWeight(const QString &path);
+void SetCustomFontFileWeight(const QString &path, int regularWeight, int boldWeight);
+
 } // namespace AyuModSettings

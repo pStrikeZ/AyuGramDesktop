@@ -205,11 +205,18 @@ void ShowCustomFontFilesBox(
 					+ u". "_q
 					+ displayName;
 				const auto family = AyuModSettings::InspectCustomFontFile(path);
-				const auto label = isBuiltIn
+				const auto [fileRegW, fileBldW] = AyuModSettings::CustomFontFileWeight(path);
+				auto label = isBuiltIn
 					? tr::ayu_ModCustomFontFilesBuiltIn(tr::now)
 					: (family.isEmpty()
 						? tr::ayu_ModCustomFontFilesMissing(tr::now)
 						: family);
+				if (!isBuiltIn && (fileRegW > 0 || fileBldW > 0)) {
+					label += u" · "_q
+						+ FormatFontWeightShort(fileRegW)
+						+ u"/"_q
+						+ FormatFontWeightShort(fileBldW);
+				}
 				const auto btn = AddButtonWithLabel(
 					listWrap,
 					rpl::single(title),
@@ -243,6 +250,48 @@ void ShowCustomFontFilesBox(
 									AyuModSettings::SetCustomFontFiles(std::move(updated));
 									(*rebuild)();
 								}
+							});
+					}
+					if (!isBuiltIn) {
+						(*menu)->addAction(
+							tr::ayu_ModCustomFontWeightRegular(tr::now),
+							[=] {
+								const auto [curReg, curBld] =
+									AyuModSettings::CustomFontFileWeight(path);
+								ShowFontWeightPicker(
+									controller,
+									tr::ayu_ModCustomFontWeightRegular(),
+									curReg,
+									crl::guard(box, [=](int w) {
+										if (w != curReg) {
+											*dirty = true;
+											AyuModSettings::SetCustomFontFileWeight(
+												path,
+												w,
+												curBld);
+											(*rebuild)();
+										}
+									}));
+							});
+						(*menu)->addAction(
+							tr::ayu_ModCustomFontWeightBold(tr::now),
+							[=] {
+								const auto [curReg, curBld] =
+									AyuModSettings::CustomFontFileWeight(path);
+								ShowFontWeightPicker(
+									controller,
+									tr::ayu_ModCustomFontWeightBold(),
+									curBld,
+									crl::guard(box, [=](int w) {
+										if (w != curBld) {
+											*dirty = true;
+											AyuModSettings::SetCustomFontFileWeight(
+												path,
+												curReg,
+												w);
+											(*rebuild)();
+										}
+									}));
 							});
 					}
 					(*menu)->addAction(

@@ -26,6 +26,7 @@
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
 #include <QtCore/QSaveFile>
+#include <QtCore/QtEndian>
 #include <QtGui/QFont>
 #include <QtGui/QFontDatabase>
 #include <QtWidgets/QApplication>
@@ -69,6 +70,133 @@ rpl::event_stream<> gCustomFontFilesUpdates;
 base::flat_map<QString, QString> gCustomFontFamilyCache;
 int gCustomFontWeight = 0;
 int gCustomFontBoldWeight = 0;
+std::map<std::string, std::vector<int>> gCustomFontFileWeights;
+
+bool PatchSfntFvarWeight(
+		QByteArray &data,
+		uint32 sfntOffset,
+		int regularWeight,
+		int boldWeight) {
+	const auto size = uint32(data.size());
+	if (sfntOffset + 12 > size) {
+		return false;
+	}
+	const auto raw = reinterpret_cast<uchar*>(data.data());
+	const auto readU16 = [&](uint32 off) -> uint16 {
+		return qFromBigEndian<quint16>(raw + off);
+	};
+	const auto readU32 = [&](uint32 off) -> uint32 {
+		return qFromBigEndian<quint32>(raw + off);
+	};
+	const auto writeU32 = [&](uint32 off, uint32 val) {
+		qToBigEndian<quint32>(val, raw + off);
+	};
+
+	const auto numTables = readU16(sfntOffset + 4);
+	if (sfntOffset + 12 + uint32(numTables) * 16 > size) {
+		return false;
+	}
+	auto fvarRecOff = uint32(0);
+	auto fvarOff = uint32(0);
+	auto fvarLen = uint32(0);
+	for (uint16 i = 0; i < numTables; ++i) {
+		const auto rec = sfntOffset + 12 + uint32(i) * 16;
+		if (readU32(rec) == 0x66766172u) { // 'fvar'
+			fvarRecOff = rec;
+			fvarOff = readU32(rec + 8);
+			fvarLen = readU32(rec + 12);
+			break;
+		}
+	}
+	if (!fvarOff || fvarLen < 16 || fvarOff + fvarLen > size) {
+		return false;
+	}
+	const auto axesOffset = readU16(fvarOff + 4);
+	const auto axisCount = readU16(fvarOff + 8);
+	const auto axisSize = readU16(fvarOff + 10);
+	const auto instanceCount = readU16(fvarOff + 12);
+	const auto instanceSize = readU16(fvarOff + 14);
+	if (axisSize < 20 || !axisCount) {
+		return false;
+	}
+	const auto axesStart = fvarOff + axesOffset;
+	const auto instancesStart = axesStart + uint32(axisCount) * axisSize;
+	if (instancesStart + uint32(instanceCount) * instanceSize > fvarOff + fvarLen) {
+		return false;
+	}
+
+	auto wghtIdx = -1;
+	auto minW = 100;
+	auto maxW = 900;
+	auto wghtAxisOff = uint32(0);
+	for (uint16 i = 0; i < axisCount; ++i) {
+		const auto off = axesStart + uint32(i) * axisSize;
+		if (readU32(off) == 0x77676874u) { // 'wght'
+			wghtIdx = i;
+			wghtAxisOff = off;
+			minW = int(int32(readU32(off + 4)) >> 16);
+			maxW = int(int32(readU32(off + 12)) >> 16);
+			break;
+		}
+	}
+	if (wghtIdx < 0 || minW > maxW) {
+		return false;
+	}
+	const auto regW = std::clamp(
+		regularWeight > 0 ? regularWeight : 400,
+		minW,
+		maxW);
+	const auto bldW = std::clamp(
+		boldWeight > 0 ? boldWeight : std::min(900, regW + 200),
+		minW,
+		maxW);
+
+	writeU32(wghtAxisOff + 8, uint32(regW) << 16);
+
+	if (instanceSize >= 4 + uint32(wghtIdx + 1) * 4) {
+		for (uint16 i = 0; i < instanceCount; ++i) {
+			const auto coordOff = instancesStart
+				+ uint32(i) * instanceSize
+				+ 4
+				+ uint32(wghtIdx) * 4;
+			const auto origW = int(int32(readU32(coordOff)) >> 16);
+			writeU32(coordOff, uint32(origW <= 450 ? regW : bldW) << 16);
+		}
+	}
+
+	auto sum = uint32(0);
+	const auto nLongs = (fvarLen + 3) / 4;
+	for (uint32 i = 0; i < nLongs; ++i) {
+		const auto pos = fvarOff + i * 4;
+		if (pos + 4 <= size) {
+			sum += readU32(pos);
+		}
+	}
+	writeU32(fvarRecOff + 4, sum);
+	return true;
+}
+
+void PatchVariableFontWeight(
+		QByteArray &data,
+		int regularWeight,
+		int boldWeight) {
+	if ((regularWeight <= 0 && boldWeight <= 0) || data.size() < 12) {
+		return;
+	}
+	const auto raw = reinterpret_cast<const uchar*>(data.constData());
+	const auto tag = qFromBigEndian<quint32>(raw);
+	if (tag == 0x74746366u) { // 'ttcf'
+		const auto numFonts = qFromBigEndian<quint32>(raw + 8);
+		if (12 + numFonts * 4 <= uint32(data.size())) {
+			for (uint32 i = 0; i < numFonts; ++i) {
+				const auto off = qFromBigEndian<quint32>(raw + 12 + i * 4);
+				PatchSfntFvarWeight(data, off, regularWeight, boldWeight);
+			}
+		}
+	} else {
+		PatchSfntFvarWeight(data, 0, regularWeight, boldWeight);
+	}
+}
 
 [[nodiscard]] json ReadSettingsJson() {
 	auto file = QFile(SettingsPath());
@@ -1275,6 +1403,7 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"customFontFiles", gCustomFontFiles},
 		{"customFontWeight", gCustomFontWeight},
 		{"customFontBoldWeight", gCustomFontBoldWeight},
+		{"customFontFileWeights", gCustomFontFileWeights},
 		{"messageShotSettings", s._messageShotSettings}
 	};
 }
@@ -1398,6 +1527,10 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	gCustomFontFiles = ValueOr(j, "customFontFiles", std::vector<QString>{});
 	gCustomFontWeight = std::clamp(ValueOr(j, "customFontWeight", 0), 0, 900);
 	gCustomFontBoldWeight = std::clamp(ValueOr(j, "customFontBoldWeight", 0), 0, 900);
+	gCustomFontFileWeights = ValueOr(
+		j,
+		"customFontFileWeights",
+		std::map<std::string, std::vector<int>>{});
 
 	const auto messageShotSettings = j.find("messageShotSettings");
 	if (messageShotSettings != j.end() && messageShotSettings->is_object()) {
@@ -1489,10 +1622,14 @@ QString ApplyCustomFontFiles() {
 			LOG(("Font Error: could not open custom font '%1'.").arg(path));
 			continue;
 		}
-		const auto data = file.readAll();
+		auto data = file.readAll();
 		if (data.isEmpty()) {
 			LOG(("Font Error: custom font '%1' is empty.").arg(path));
 			continue;
+		}
+		const auto [regW, bldW] = CustomFontFileWeight(path);
+		if (regW > 0 || bldW > 0) {
+			PatchVariableFontWeight(data, regW, bldW);
 		}
 		const auto id = QFontDatabase::addApplicationFontFromData(data);
 		if (id < 0) {
@@ -1573,6 +1710,41 @@ void SetCustomFontBoldWeight(int weight) {
 		return;
 	}
 	gCustomFontBoldWeight = weight;
+	AyuSettings::save();
+	gCustomFontFilesUpdates.fire({});
+}
+
+std::pair<int, int> CustomFontFileWeight(const QString &path) {
+	const auto key = path.toStdString();
+	if (const auto i = gCustomFontFileWeights.find(key);
+			i != end(gCustomFontFileWeights) && i->second.size() >= 2) {
+		return {
+			std::clamp(i->second[0], 0, 900),
+			std::clamp(i->second[1], 0, 900),
+		};
+	}
+	return { 0, 0 };
+}
+
+void SetCustomFontFileWeight(
+		const QString &path,
+		int regularWeight,
+		int boldWeight) {
+	regularWeight = std::clamp(regularWeight, 0, 900);
+	boldWeight = std::clamp(boldWeight, 0, 900);
+	const auto key = path.toStdString();
+	if (regularWeight == 0 && boldWeight == 0) {
+		if (gCustomFontFileWeights.erase(key) == 0) {
+			return;
+		}
+	} else {
+		const auto val = std::vector<int>{ regularWeight, boldWeight };
+		if (const auto i = gCustomFontFileWeights.find(key);
+				i != end(gCustomFontFileWeights) && i->second == val) {
+			return;
+		}
+		gCustomFontFileWeights[key] = val;
+	}
 	AyuSettings::save();
 	gCustomFontFilesUpdates.fire({});
 }
