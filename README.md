@@ -25,6 +25,8 @@ A personal fork of [AyuGram Desktop](https://github.com/AyuGram/AyuGramDesktop) 
 - **Cleaner Main Drawer**
   - Moved `Money` and `News` into Settings (without `NEW` badges) and moved `Read on Server` into Scheduled Read.
 
+> Looking for an Android adaption of these mods? Check out [Cherrygram (pStrikeZ Mod)](https://github.com/pStrikeZ/Cherrygram)!
+
 ### Upstream AyuGram Features
 
 - Full ghost mode (flexible)
