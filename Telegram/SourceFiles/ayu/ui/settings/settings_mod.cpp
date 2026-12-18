@@ -13,6 +13,7 @@
 #include "settings/settings_builder.h"
 #include "settings/settings_common.h"
 #include "styles/style_boxes.h"
+#include "styles/style_chat_helpers.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
@@ -230,7 +231,7 @@ void ShowCustomFontFilesBox(
 					rpl::single(title),
 					rpl::single(label),
 					st::settingsButton,
-					{ &st::menuIconReorder });
+					{ &st::stickersReorderIcon });
 				base::install_event_filter(btn, [=](not_null<QEvent*> e) {
 					if (e->type() != QEvent::ContextMenu) {
 						return base::EventFilterResult::Continue;
@@ -242,6 +243,11 @@ void ShowCustomFontFilesBox(
 						Ui::PostponeCall(box, [=] {
 							if (const auto w = box->window()) {
 								w->update();
+								for (const auto child : w->findChildren<QWidget*>()) {
+									if (child->isVisible()) {
+										child->update();
+									}
+								}
 							}
 						});
 					}));
