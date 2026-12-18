@@ -15,6 +15,7 @@
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
+#include "ui/boxes/single_choice_box.h"
 #include "ui/layers/generic_box.h"
 #include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
@@ -50,6 +51,59 @@ namespace {
 		tr::now,
 		lt_item,
 		QString::number(files.size()));
+}
+
+constexpr int kFontWeightOptions[] = {
+	0, 100, 200, 300, 350, 400, 450, 500, 550, 600, 650, 700, 800, 900
+};
+
+[[nodiscard]] QString FormatFontWeightOption(int weight) {
+	switch (weight) {
+	case 0: return tr::ayu_ModCustomFontWeightAuto(tr::now);
+	case 100: return u"100 (Thin)"_q;
+	case 200: return u"200 (ExtraLight)"_q;
+	case 300: return u"300 (Light)"_q;
+	case 400: return u"400 (Regular)"_q;
+	case 500: return u"500 (Medium)"_q;
+	case 600: return u"600 (SemiBold)"_q;
+	case 700: return u"700 (Bold)"_q;
+	case 800: return u"800 (ExtraBold)"_q;
+	case 900: return u"900 (Black)"_q;
+	default: return QString::number(weight);
+	}
+}
+
+[[nodiscard]] QString FormatFontWeightShort(int weight) {
+	return (weight > 0)
+		? QString::number(weight)
+		: tr::ayu_ModCustomFontWeightAuto(tr::now);
+}
+
+void ShowFontWeightPicker(
+		not_null<Window::SessionController*> controller,
+		rpl::producer<QString> title,
+		int current,
+		Fn<void(int)> onSelected) {
+	auto options = std::vector<QString>();
+	auto initial = 0;
+	for (auto i = 0; i != int(std::size(kFontWeightOptions)); ++i) {
+		options.push_back(FormatFontWeightOption(kFontWeightOptions[i]));
+		if (kFontWeightOptions[i] == current) {
+			initial = i;
+		}
+	}
+	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		SingleChoiceBox(box, SingleChoiceBoxArgs{
+			.title = std::move(title),
+			.options = options,
+			.initialSelection = initial,
+			.callback = [=](int index) {
+				if (index >= 0 && index < int(std::size(kFontWeightOptions))) {
+					onSelected(kFontWeightOptions[index]);
+				}
+			},
+		});
+	}));
 }
 
 [[nodiscard]] QString DefaultSystemFontsDir() {
@@ -293,6 +347,58 @@ void ShowCustomFontFilesBox(
 				appendPaths(list);
 			}));
 	});
+	Ui::AddSkip(container);
+	Ui::AddDivider(container);
+	Ui::AddSkip(container);
+
+	const auto regularWeightBtn = AddButtonWithLabel(
+		container,
+		tr::ayu_ModCustomFontWeightRegular(),
+		rpl::single(rpl::empty)
+			| rpl::then(AyuModSettings::CustomFontFilesChanges())
+			| rpl::map([] {
+				return FormatFontWeightShort(
+					AyuModSettings::CustomFontWeight());
+			}),
+		st::settingsButtonNoIcon);
+	regularWeightBtn->setClickedCallback([=] {
+		ShowFontWeightPicker(
+			controller,
+			tr::ayu_ModCustomFontWeightRegular(),
+			AyuModSettings::CustomFontWeight(),
+			crl::guard(box, [=](int weight) {
+				if (weight != AyuModSettings::CustomFontWeight()) {
+					*dirty = true;
+					AyuModSettings::SetCustomFontWeight(weight);
+					(*rebuild)();
+				}
+			}));
+	});
+
+	const auto boldWeightBtn = AddButtonWithLabel(
+		container,
+		tr::ayu_ModCustomFontWeightBold(),
+		rpl::single(rpl::empty)
+			| rpl::then(AyuModSettings::CustomFontFilesChanges())
+			| rpl::map([] {
+				return FormatFontWeightShort(
+					AyuModSettings::CustomFontBoldWeight());
+			}),
+		st::settingsButtonNoIcon);
+	boldWeightBtn->setClickedCallback([=] {
+		ShowFontWeightPicker(
+			controller,
+			tr::ayu_ModCustomFontWeightBold(),
+			AyuModSettings::CustomFontBoldWeight(),
+			crl::guard(box, [=](int weight) {
+				if (weight != AyuModSettings::CustomFontBoldWeight()) {
+					*dirty = true;
+					AyuModSettings::SetCustomFontBoldWeight(weight);
+					(*rebuild)();
+				}
+			}));
+	});
+
 	Ui::AddSkip(container);
 
 	(*rebuild)();

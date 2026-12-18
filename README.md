@@ -18,8 +18,8 @@ A personal fork of [AyuGram Desktop](https://github.com/AyuGram/AyuGramDesktop) 
   - Configurable scope (all chats or selected folders, optional archived chats), automatically skips when Ghost Mode is active, and houses the manual `Read on Server` action.
 - **X / Twitter FixupX Instant View** (`AyuGram Preferences -> pStrikeZ Mod`)
   - Opens `x.com` / `twitter.com` links via `i.fixupx.com` Instant View with an explicit Instant View button on link previews, automatic `getWebPagePreview` crawl wakeup & retry, and a loading toast.
-- **Custom Font Files with Ordered Fallback** (`AyuGram Preferences -> pStrikeZ Mod -> Custom Font Files`)
-  - Loads local `.ttf` / `.otf` / `.ttc` / `.otc` font files directly into Qt's font database (bypassing Windows registry/codepage lookup issues and enabling variable-font named instances under FreeType), using the first font as the primary UI font and subsequent fonts as ordered glyph fallbacks.
+- **Custom Font Files with Ordered Fallback & VF Weight Control** (`AyuGram Preferences -> pStrikeZ Mod -> Custom Font Files`)
+  - Loads local `.ttf` / `.otf` / `.ttc` / `.otc` font files directly into Qt's font database (with non-native system fonts browser and multi-line path paste, bypassing Windows registry/codepage lookup issues), uses the first font as the primary UI font with subsequent fonts as ordered glyph fallbacks, and exposes explicit `Regular` / `Bold` weight (`wght` variable axis) overrides for Variable Fonts.
 - **Per-Account & Archived Chats Unread Indicators Toggle**
   - Right-click any logged-in account or the main-menu `Archived Chats` button to independently hide/show unread badges and counters.
 - **Shared Regex Filter Admin Bypass**

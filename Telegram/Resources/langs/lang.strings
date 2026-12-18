@@ -10126,6 +10126,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_ModCustomFontFilesMissing" = "Missing or invalid";
 "ayu_ModCustomFontFilesCount" = "{item} files";
 "ayu_ModCustomFontFilesRestart" = "Restart";
+"ayu_ModCustomFontWeightRegular" = "Regular Weight (VF wght)";
+"ayu_ModCustomFontWeightBold" = "Bold Weight (VF wght)";
+"ayu_ModCustomFontWeightAuto" = "Auto";
 "ayu_LoadingInstantView" = "Loading Instant View...";
 "ayu_CategoryScheduledRead" = "Scheduled Read";
 "ayu_ScheduledReadRulesTitle" = "Rules (Current Account)";

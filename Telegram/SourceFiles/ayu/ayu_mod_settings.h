@@ -16,4 +16,9 @@ void SetCustomFontFiles(std::vector<QString> files);
 [[nodiscard]] QString ApplyCustomFontFiles();
 [[nodiscard]] QString InspectCustomFontFile(const QString &path);
 
+[[nodiscard]] int CustomFontWeight();
+void SetCustomFontWeight(int weight);
+[[nodiscard]] int CustomFontBoldWeight();
+void SetCustomFontBoldWeight(int weight);
+
 } // namespace AyuModSettings

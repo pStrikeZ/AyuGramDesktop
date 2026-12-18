@@ -134,6 +134,12 @@ if old in s:
     p.write_text(s.replace(old, new, 1))
 PY
 	fi
+	LIB_UI_FONT_PATCH="${REPO_ROOT}/Telegram/build/docker/win_cross/patches/lib_ui_custom_font_weight.patch"
+	if [ -f "${LIB_UI_FONT_PATCH}" ] && [ -d "${REPO_ROOT}/Telegram/lib_ui" ]; then
+		if ! git -C "${REPO_ROOT}/Telegram/lib_ui" apply --reverse --check "${LIB_UI_FONT_PATCH}" >/dev/null 2>&1; then
+			git -C "${REPO_ROOT}/Telegram/lib_ui" apply "${LIB_UI_FONT_PATCH}"
+		fi
+	fi
 	echo "[flatpak] Building AyuGram binary (${LINUX_TARGET}, Qt 6) via ${DOCKER_IMAGE}..."
 	docker run "${DOCKER_ARGS[@]}" "${DOCKER_IMAGE}" \
 		/usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh \
