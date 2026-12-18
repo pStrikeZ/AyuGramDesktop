@@ -10112,6 +10112,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_DisableUnreadIndicators" = "Disable Unread Indicators";
 "ayu_CategoryMod" = "pStrikeZ Mod";
 "ayu_ModTwitterFixupxIv" = "X/Twitter FixupX Instant View";
+"ayu_ModCustomFontFiles" = "Custom Font Files";
+"ayu_ModCustomFontFilesAbout" = "Loaded in order with fallback. The first font is the primary UI font; missing glyphs fall back to subsequent fonts. Restart required.";
+"ayu_ModCustomFontFilesEmpty" = "No custom font files added.";
+"ayu_ModCustomFontFilesAdd" = "Add Font Files...";
+"ayu_ModCustomFontFilesMoveUp" = "Move Up";
+"ayu_ModCustomFontFilesMoveDown" = "Move Down";
+"ayu_ModCustomFontFilesRemove" = "Remove";
+"ayu_ModCustomFontFilesClear" = "Clear";
+"ayu_ModCustomFontFilesMissing" = "Missing or invalid";
+"ayu_ModCustomFontFilesCount" = "{item} files";
+"ayu_ModCustomFontFilesRestart" = "Restart";
 "ayu_LoadingInstantView" = "Loading Instant View...";
 "ayu_CategoryScheduledRead" = "Scheduled Read";
 "ayu_ScheduledReadRulesTitle" = "Rules (Current Account)";

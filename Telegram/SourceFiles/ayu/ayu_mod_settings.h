@@ -1,8 +1,19 @@
 #pragma once
 
+#include <QtCore/QString>
+#include <vector>
+
+#include "rpl/producer.h"
+
 namespace AyuModSettings {
 
 [[nodiscard]] bool TwitterFixupxIv();
 void SetTwitterFixupxIv(bool enabled);
+
+[[nodiscard]] std::vector<QString> CustomFontFiles();
+void SetCustomFontFiles(std::vector<QString> files);
+[[nodiscard]] rpl::producer<> CustomFontFilesChanges();
+[[nodiscard]] QString ApplyCustomFontFiles();
+[[nodiscard]] QString InspectCustomFontFile(const QString &path);
 
 } // namespace AyuModSettings

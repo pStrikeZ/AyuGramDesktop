@@ -195,6 +195,19 @@ void AyuLanguage::applyBuiltinTranslations() {
 	apply("ayu_DisableUnreadIndicators", "关闭未读角标", "關閉未讀角標");
 	apply("ayu_CategoryMod", "pStrikeZ Mod", "pStrikeZ Mod");
 	apply("ayu_ModTwitterFixupxIv", "X / Twitter 链接走 fixupx 即时预览", "X / Twitter 連結走 fixupx 即時預覽");
+	apply("ayu_ModCustomFontFiles", "自定义字体文件", "自訂字體檔案");
+	apply("ayu_ModCustomFontFilesAbout",
+		"按顺序加载并依次回退：第一个字体作为主界面字体，缺字自动回退到后续字体。修改后需重启生效。",
+		"按順序載入並依序回退：第一個字體作為主介面字體，缺字自動回退到後續字體。修改後需重新啟動生效。");
+	apply("ayu_ModCustomFontFilesEmpty", "未添加自定义字体文件。", "未新增自訂字體檔案。");
+	apply("ayu_ModCustomFontFilesAdd", "添加字体文件...", "新增字體檔案...");
+	apply("ayu_ModCustomFontFilesMoveUp", "上移", "上移");
+	apply("ayu_ModCustomFontFilesMoveDown", "下移", "下移");
+	apply("ayu_ModCustomFontFilesRemove", "移除", "移除");
+	apply("ayu_ModCustomFontFilesClear", "清空", "清空");
+	apply("ayu_ModCustomFontFilesMissing", "文件缺失或无效", "檔案缺失或無效");
+	apply("ayu_ModCustomFontFilesCount", "{item} 个文件", "{item} 個檔案");
+	apply("ayu_ModCustomFontFilesRestart", "立即重启", "立即重新啟動");
 	apply("ayu_LoadingInstantView", "正在加载即时预览...", "正在載入即時預覽...");
 	apply("ayu_CategoryScheduledRead", "定时清未读", "定時清未讀");
 	apply("ayu_ScheduledReadRulesTitle", "当前账号规则", "目前帳號規則");

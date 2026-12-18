@@ -24,7 +24,10 @@
 #include "tray.h"
 
 #include <QtCore/QFile>
+#include <QtCore/QFileInfo>
 #include <QtCore/QSaveFile>
+#include <QtGui/QFont>
+#include <QtGui/QFontDatabase>
 #include <QtWidgets/QApplication>
 
 using json = nlohmann::json;
@@ -61,6 +64,9 @@ std::set<uint64> gUnreadIndicatorsDisabled;
 std::set<uint64> gArchiveUnreadIndicatorsDisabled;
 rpl::event_stream<> gArchiveUnreadIndicatorsUpdates;
 bool gTwitterFixupxIv = true;
+std::vector<QString> gCustomFontFiles;
+rpl::event_stream<> gCustomFontFilesUpdates;
+base::flat_map<QString, QString> gCustomFontFamilyCache;
 
 [[nodiscard]] json ReadSettingsJson() {
 	auto file = QFile(SettingsPath());
@@ -1264,6 +1270,7 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"unreadIndicatorsDisabled", gUnreadIndicatorsDisabled},
 		{"archiveUnreadIndicatorsDisabled", gArchiveUnreadIndicatorsDisabled},
 		{"twitterFixupxIv", gTwitterFixupxIv},
+		{"customFontFiles", gCustomFontFiles},
 		{"messageShotSettings", s._messageShotSettings}
 	};
 }
@@ -1384,6 +1391,7 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	gUnreadIndicatorsDisabled = ValueOr(j, "unreadIndicatorsDisabled", std::set<uint64>{});
 	gArchiveUnreadIndicatorsDisabled = ValueOr(j, "archiveUnreadIndicatorsDisabled", std::set<uint64>{});
 	gTwitterFixupxIv = ValueOr(j, "twitterFixupxIv", true);
+	gCustomFontFiles = ValueOr(j, "customFontFiles", std::vector<QString>{});
 
 	const auto messageShotSettings = j.find("messageShotSettings");
 	if (messageShotSettings != j.end() && messageShotSettings->is_object()) {
@@ -1438,6 +1446,91 @@ void SetTwitterFixupxIv(bool enabled) {
 	}
 	gTwitterFixupxIv = enabled;
 	AyuSettings::save();
+}
+
+std::vector<QString> CustomFontFiles() {
+	return gCustomFontFiles;
+}
+
+void SetCustomFontFiles(std::vector<QString> files) {
+	if (gCustomFontFiles == files) {
+		return;
+	}
+	gCustomFontFiles = std::move(files);
+	AyuSettings::save();
+	gCustomFontFilesUpdates.fire({});
+}
+
+rpl::producer<> CustomFontFilesChanges() {
+	return gCustomFontFilesUpdates.events();
+}
+
+QString ApplyCustomFontFiles() {
+	if (gCustomFontFiles.empty()) {
+		return QString();
+	}
+	auto families = QStringList();
+	for (const auto &path : gCustomFontFiles) {
+		auto file = QFile(path);
+		if (!file.open(QIODevice::ReadOnly)) {
+			LOG(("Font Error: could not open custom font '%1'.").arg(path));
+			continue;
+		}
+		const auto data = file.readAll();
+		if (data.isEmpty()) {
+			LOG(("Font Error: custom font '%1' is empty.").arg(path));
+			continue;
+		}
+		const auto id = QFontDatabase::addApplicationFontFromData(data);
+		if (id < 0) {
+			LOG(("Font Error: could not add custom font '%1'.").arg(path));
+			continue;
+		}
+		const auto loaded = QFontDatabase::applicationFontFamilies(id);
+		if (!loaded.isEmpty()) {
+			gCustomFontFamilyCache[path] = loaded.join(u", "_q);
+		}
+		for (const auto &family : loaded) {
+			LOG(("Font: from '%1' loaded '%2'").arg(path, family));
+			if (!families.contains(family)) {
+				families.push_back(family);
+			}
+		}
+	}
+	if (families.isEmpty()) {
+		return QString();
+	}
+	const auto primary = families.takeFirst();
+	if (!families.isEmpty()) {
+		QFont::insertSubstitutions(primary, families);
+	}
+	return primary;
+}
+
+QString InspectCustomFontFile(const QString &path) {
+	if (const auto i = gCustomFontFamilyCache.find(path);
+			i != end(gCustomFontFamilyCache)) {
+		return i->second;
+	}
+	auto file = QFile(path);
+	if (!file.open(QIODevice::ReadOnly)) {
+		return QString();
+	}
+	const auto data = file.readAll();
+	if (data.isEmpty()) {
+		return QString();
+	}
+	const auto id = QFontDatabase::addApplicationFontFromData(data);
+	if (id < 0) {
+		return QString();
+	}
+	const auto loaded = QFontDatabase::applicationFontFamilies(id);
+	QFontDatabase::removeApplicationFont(id);
+	const auto label = loaded.join(u", "_q);
+	if (!label.isEmpty()) {
+		gCustomFontFamilyCache[path] = label;
+	}
+	return label;
 }
 
 } // namespace AyuModSettings

@@ -121,6 +121,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_infra.h"
+#include "ayu/ayu_mod_settings.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/features/streamer_mode/streamer_mode.h"
 
@@ -330,7 +331,10 @@ void Application::run() {
 
 	startLocalStorage();
 
-	style::SetCustomFont(settings().customFontFamily());
+	const auto modFont = AyuModSettings::ApplyCustomFontFiles();
+	style::SetCustomFont(modFont.isEmpty()
+		? settings().customFontFamily()
+		: modFont);
 	style::internal::StartFonts();
 
 	if (!Test::ApplyStartupOverrides()) {
