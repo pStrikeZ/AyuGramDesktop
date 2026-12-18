@@ -1477,6 +1477,13 @@ QString ApplyCustomFontFiles() {
 	}
 	auto families = QStringList();
 	for (const auto &path : gCustomFontFiles) {
+		if (path.startsWith(u"builtin:"_q)) {
+			const auto builtinFamily = path.mid(8).trimmed();
+			if (!builtinFamily.isEmpty() && !families.contains(builtinFamily)) {
+				families.push_back(builtinFamily);
+			}
+			continue;
+		}
 		auto file = QFile(path);
 		if (!file.open(QIODevice::ReadOnly)) {
 			LOG(("Font Error: could not open custom font '%1'.").arg(path));
@@ -1514,6 +1521,9 @@ QString ApplyCustomFontFiles() {
 }
 
 QString InspectCustomFontFile(const QString &path) {
+	if (path.startsWith(u"builtin:"_q)) {
+		return path.mid(8).trimmed();
+	}
 	if (const auto i = gCustomFontFamilyCache.find(path);
 			i != end(gCustomFontFamilyCache)) {
 		return i->second;

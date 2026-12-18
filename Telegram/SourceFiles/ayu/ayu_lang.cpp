@@ -203,6 +203,8 @@ void AyuLanguage::applyBuiltinTranslations() {
 	apply("ayu_ModCustomFontFilesAdd", "添加字体文件...", "新增字體檔案...");
 	apply("ayu_ModCustomFontFilesAddSystem", "浏览系统字体目录...", "瀏覽系統字體目錄...");
 	apply("ayu_ModCustomFontFilesAddPath", "通过路径添加...", "透過路徑新增...");
+	apply("ayu_ModCustomFontFilesAddOpenSans", "添加内置 Open Sans", "新增內建 Open Sans");
+	apply("ayu_ModCustomFontFilesBuiltIn", "内置", "內建");
 	apply("ayu_ModCustomFontFilesPathPlaceholder", "粘贴字体文件路径（每行一个，支持带引号）", "貼上字體檔案路徑（每行一個，支援帶引號）");
 	apply("ayu_ModCustomFontFilesMoveUp", "上移", "上移");
 	apply("ayu_ModCustomFontFilesMoveDown", "下移", "下移");

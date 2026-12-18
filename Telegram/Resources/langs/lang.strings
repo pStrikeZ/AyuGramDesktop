@@ -10118,6 +10118,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_ModCustomFontFilesAdd" = "Add Font Files...";
 "ayu_ModCustomFontFilesAddSystem" = "Browse System Fonts...";
 "ayu_ModCustomFontFilesAddPath" = "Add by Path...";
+"ayu_ModCustomFontFilesAddOpenSans" = "Add Built-in Open Sans";
+"ayu_ModCustomFontFilesBuiltIn" = "Built-in";
 "ayu_ModCustomFontFilesPathPlaceholder" = "Paste font file paths (one per line)";
 "ayu_ModCustomFontFilesMoveUp" = "Move Up";
 "ayu_ModCustomFontFilesMoveDown" = "Move Down";

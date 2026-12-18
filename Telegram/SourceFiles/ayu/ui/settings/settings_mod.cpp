@@ -197,13 +197,19 @@ void ShowCustomFontFilesBox(
 		} else {
 			for (auto i = 0; i != int(files.size()); ++i) {
 				const auto path = files[i];
+				const auto isBuiltIn = path.startsWith(u"builtin:"_q);
+				const auto displayName = isBuiltIn
+					? path.mid(8).trimmed()
+					: QFileInfo(path).fileName();
 				const auto title = QString::number(i + 1)
 					+ u". "_q
-					+ QFileInfo(path).fileName();
+					+ displayName;
 				const auto family = AyuModSettings::InspectCustomFontFile(path);
-				const auto label = family.isEmpty()
-					? tr::ayu_ModCustomFontFilesMissing(tr::now)
-					: family;
+				const auto label = isBuiltIn
+					? tr::ayu_ModCustomFontFilesBuiltIn(tr::now)
+					: (family.isEmpty()
+						? tr::ayu_ModCustomFontFilesMissing(tr::now)
+						: family);
 				const auto btn = AddButtonWithLabel(
 					listWrap,
 					rpl::single(title),
@@ -291,6 +297,14 @@ void ShowCustomFontFilesBox(
 	};
 
 	Ui::AddSkip(container);
+	const auto addOpenSansBtn = container->add(
+		object_ptr<Ui::SettingsButton>(
+			container,
+			tr::ayu_ModCustomFontFilesAddOpenSans(),
+			st::settingsButtonNoIcon));
+	addOpenSansBtn->setClickedCallback([=] {
+		appendPaths({ u"builtin:Open Sans"_q });
+	});
 	const auto addSystemBtn = container->add(
 		object_ptr<Ui::SettingsButton>(
 			container,
