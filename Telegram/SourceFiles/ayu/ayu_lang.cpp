@@ -213,8 +213,8 @@ void AyuLanguage::applyBuiltinTranslations() {
 	apply("ayu_ModCustomFontFilesMissing", "文件缺失或无效", "檔案缺失或無效");
 	apply("ayu_ModCustomFontFilesCount", "{item} 个文件", "{item} 個檔案");
 	apply("ayu_ModCustomFontFilesRestart", "立即重启", "立即重新啟動");
-	apply("ayu_ModCustomFontWeightRegular", "常规字重（VF wght）", "常規字重（VF wght）");
-	apply("ayu_ModCustomFontWeightBold", "粗体字重（VF wght）", "粗體字重（VF wght）");
+	apply("ayu_ModCustomFontWeightRegular", "设置常规字重（VF wght）", "設定常規字重（VF wght）");
+	apply("ayu_ModCustomFontWeightBold", "设置粗体字重（VF wght）", "設定粗體字重（VF wght）");
 	apply("ayu_ModCustomFontWeightAuto", "自动", "自動");
 	apply("ayu_LoadingInstantView", "正在加载即时预览...", "正在載入即時預覽...");
 	apply("ayu_CategoryScheduledRead", "定时清未读", "定時清未讀");

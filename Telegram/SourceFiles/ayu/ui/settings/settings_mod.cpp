@@ -229,14 +229,22 @@ void ShowCustomFontFilesBox(
 					listWrap,
 					rpl::single(title),
 					rpl::single(label),
-					st::settingsButtonNoIcon);
+					st::settingsButton,
+					{ &st::menuIconReorder });
 				base::install_event_filter(btn, [=](not_null<QEvent*> e) {
 					if (e->type() != QEvent::ContextMenu) {
 						return base::EventFilterResult::Continue;
 					}
 					*menu = base::make_unique_q<Ui::PopupMenu>(
-						btn,
+						box->window(),
 						st::defaultPopupMenu);
+					(*menu)->setDestroyedCallback(crl::guard(box, [=] {
+						Ui::PostponeCall(box, [=] {
+							if (const auto w = box->window()) {
+								w->update();
+							}
+						});
+					}));
 					if (!isBuiltIn) {
 						(*menu)->addAction(
 							tr::ayu_ModCustomFontWeightRegular(tr::now),
