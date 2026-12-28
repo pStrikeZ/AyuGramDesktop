@@ -83,6 +83,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <ksandbox.h>
 
+// AyuGram includes
+#include "ayu/ayu_mod_settings.h"
+#include "ayu/features/github_updater/github_updater.h"
+
+
 namespace Settings {
 namespace {
 
@@ -1147,6 +1152,87 @@ void SubscribeToUpdateChecker(
 	}, options->lifetime());
 }
 
+[[nodiscard]] bool UseGithubUpdater() {
+#if defined OS_WIN_STORE || defined OS_MAC_STORE
+	return false;
+#else // OS_WIN_STORE || OS_MAC_STORE
+	return Core::UpdaterDisabled();
+#endif // OS_WIN_STORE || OS_MAC_STORE
+}
+
+void BindGithubUpdaterUi(
+		not_null<Ui::SlideWrap<Ui::VerticalLayout>*> options,
+		not_null<rpl::event_stream<QString>*> texts,
+		not_null<rpl::event_stream<bool>*> downloading,
+		not_null<Ui::SettingsButton*> update,
+		const QString &version) {
+	const auto apply = [=] {
+		const auto st = AyuGithubUpdater::Manager::Instance().status();
+		using State = AyuGithubUpdater::State;
+		switch (st.state) {
+		case State::Checking:
+			options->setAttribute(Qt::WA_TransparentForMouseEvents);
+			texts->fire(tr::lng_settings_update_checking(tr::now));
+			downloading->fire(false);
+			update->hide();
+			break;
+		case State::UpToDate:
+			options->setAttribute(Qt::WA_TransparentForMouseEvents, false);
+			texts->fire(tr::lng_settings_latest_installed(tr::now));
+			downloading->fire(false);
+			update->hide();
+			break;
+		case State::Available:
+			options->setAttribute(Qt::WA_TransparentForMouseEvents, false);
+			texts->fire(
+				st.release.tag.isEmpty()
+					? tr::lng_settings_update_ready(tr::now)
+					: tr::ayu_ModUpdaterVersionLine(
+						tr::now,
+						lt_version,
+						st.release.tag));
+			downloading->fire(false);
+			update->show();
+			break;
+		case State::Downloading: {
+			options->setAttribute(Qt::WA_TransparentForMouseEvents, false);
+			const auto progress = (st.total > 0)
+				? Ui::FormatDownloadText(st.received, st.total)
+				: Ui::FormatSizeText(st.received);
+			texts->fire(tr::lng_settings_downloading_update(
+				tr::now,
+				lt_progress,
+				progress));
+			downloading->fire(true);
+			update->hide();
+			break;
+		}
+		case State::Applying:
+			options->setAttribute(Qt::WA_TransparentForMouseEvents);
+			texts->fire(tr::ayu_ModUpdaterStatusApplying(tr::now));
+			downloading->fire(true);
+			update->hide();
+			break;
+		case State::Failed:
+			options->setAttribute(Qt::WA_TransparentForMouseEvents, false);
+			texts->fire(tr::lng_settings_update_fail(tr::now));
+			downloading->fire(false);
+			update->hide();
+			break;
+		default:
+			options->setAttribute(Qt::WA_TransparentForMouseEvents, false);
+			texts->fire_copy(version);
+			downloading->fire(false);
+			update->hide();
+			break;
+		}
+	};
+	apply();
+	AyuGithubUpdater::Manager::Instance().updates() | rpl::on_next([=] {
+		apply();
+	}, options->lifetime());
+}
+
 void BuildUpdateSection(SectionBuilder &builder, bool atTop) {
 	if (!HasUpdate()) {
 		return;
@@ -1175,11 +1261,16 @@ void BuildUpdateSection(SectionBuilder &builder, bool atTop) {
 		? Ui::CreateChild<rpl::event_stream<bool>>(container)
 		: nullptr;
 
+	const auto useGithub = UseGithubUpdater();
+	const auto initialAutoUpdate = useGithub
+		? AyuModSettings::GithubAutoCheckUpdates()
+		: cAutoUpdate();
+
 	const auto toggle = builder.addButton({
 		.id = u"advanced/auto_update"_q,
 		.title = tr::lng_settings_update_automatically(),
 		.st = &st::settingsUpdateToggle,
-		.toggled = rpl::single(cAutoUpdate()),
+		.toggled = rpl::single(initialAutoUpdate),
 		.keywords = { u"update"_q, u"automatic"_q, u"version"_q },
 	});
 
@@ -1202,20 +1293,24 @@ void BuildUpdateSection(SectionBuilder &builder, bool atTop) {
 
 	auto optionsShown = rpl::producer<bool>(nullptr);
 	if (toggle) {
-		Core::UpdateChecker checker;
+		const auto isDownloadingNow = useGithub
+			? (AyuGithubUpdater::Manager::Instance().status().state
+				== AyuGithubUpdater::State::Downloading)
+			: (Core::UpdateChecker().state()
+				== Core::UpdateChecker::State::Download);
 		optionsShown = rpl::combine(
 			toggle->toggledValue(),
-			downloading->events_starting_with(
-				checker.state() == Core::UpdateChecker::State::Download)
-		) | rpl::map([](bool check, bool downloading) {
-			return check && !downloading;
+			downloading->events_starting_with_copy(isDownloadingNow)
+		) | rpl::map([=](bool check, bool downloading) {
+			return (useGithub || check) && !downloading;
 		});
 	}
 	auto options = (Ui::SlideWrap<Ui::VerticalLayout>*)nullptr;
 	auto install = (Ui::SettingsButton*)nullptr;
 	auto check = (Ui::SettingsButton*)nullptr;
 	builder.scope([&] {
-		install = (cAlphaVersion()
+		install = (useGithub
+			|| cAlphaVersion()
 			|| Core::BuildIsCanary
 			|| KSandbox::isInside())
 			? nullptr
@@ -1231,7 +1326,11 @@ void BuildUpdateSection(SectionBuilder &builder, bool atTop) {
 			.id = u"advanced/check_update"_q,
 			.title = tr::lng_settings_check_now(),
 			.st = &st::settingsButtonNoIcon,
-			.onClick = [] {
+			.onClick = [useGithub] {
+				if (useGithub) {
+					AyuGithubUpdater::Manager::Instance().check(true);
+					return;
+				}
 				Core::UpdateChecker checker;
 				cSetLastUpdateCheck(0);
 				checker.start();
@@ -1253,47 +1352,63 @@ void BuildUpdateSection(SectionBuilder &builder, bool atTop) {
 			update->moveToLeft(0, 0);
 		}, update->lifetime());
 
-		toggle->toggledValue(
-		) | rpl::filter([](bool toggled) {
-			return (toggled != cAutoUpdate());
-		}) | rpl::on_next([=](bool toggled) {
-			cSetAutoUpdate(toggled);
-			Local::writeSettings();
-			Core::UpdateChecker checker;
-			if (cAutoUpdate()) {
-				checker.start();
-			} else {
-				checker.stop();
-				SetDefaultStatus(checker, texts, downloading, update, version);
-			}
-		}, toggle->lifetime());
-
-		if (install) {
-			install->toggledValue(
+		if (useGithub) {
+			toggle->toggledValue(
 			) | rpl::filter([](bool toggled) {
-				return (toggled != cInstallBetaVersion());
-			}) | rpl::on_next([=](bool toggled) {
-				cSetInstallBetaVersion(toggled);
-				Core::Launcher::Instance().writeInstallBetaVersionsSetting();
-				Core::UpdateChecker checker;
-				checker.stop();
-				if (toggled) {
-					cSetLastUpdateCheck(0);
-				}
-				checker.start();
+				return (toggled != AyuModSettings::GithubAutoCheckUpdates());
+			}) | rpl::on_next([](bool toggled) {
+				AyuGithubUpdater::Manager::Instance().setAutoCheckEnabled(
+					toggled);
 			}, toggle->lifetime());
-		}
 
-		Core::UpdateChecker checker;
-		SubscribeToUpdateChecker(checker, options, texts, downloading, update);
-		SetDefaultStatus(checker, texts, downloading, update, version);
+			BindGithubUpdaterUi(options, texts, downloading, update, version);
 
-		update->setClickedCallback([] {
-			if (!Core::UpdaterDisabled()) {
-				Core::checkReadyUpdate();
+			update->setClickedCallback([] {
+				AyuGithubUpdater::Manager::Instance().showUpdateDialog();
+			});
+		} else {
+			toggle->toggledValue(
+			) | rpl::filter([](bool toggled) {
+				return (toggled != cAutoUpdate());
+			}) | rpl::on_next([=](bool toggled) {
+				cSetAutoUpdate(toggled);
+				Local::writeSettings();
+				Core::UpdateChecker checker;
+				if (cAutoUpdate()) {
+					checker.start();
+				} else {
+					checker.stop();
+					SetDefaultStatus(checker, texts, downloading, update, version);
+				}
+			}, toggle->lifetime());
+
+			if (install) {
+				install->toggledValue(
+				) | rpl::filter([](bool toggled) {
+					return (toggled != cInstallBetaVersion());
+				}) | rpl::on_next([=](bool toggled) {
+					cSetInstallBetaVersion(toggled);
+					Core::Launcher::Instance().writeInstallBetaVersionsSetting();
+					Core::UpdateChecker checker;
+					checker.stop();
+					if (toggled) {
+						cSetLastUpdateCheck(0);
+					}
+					checker.start();
+				}, toggle->lifetime());
 			}
-			Core::Restart();
-		});
+
+			Core::UpdateChecker checker;
+			SubscribeToUpdateChecker(checker, options, texts, downloading, update);
+			SetDefaultStatus(checker, texts, downloading, update, version);
+
+			update->setClickedCallback([] {
+				if (!Core::UpdaterDisabled()) {
+					Core::checkReadyUpdate();
+				}
+				Core::Restart();
+			});
+		}
 	}
 
 	builder.addSkip();
@@ -1391,7 +1506,9 @@ const auto kMeta = BuildHelper({
 	.title = &tr::lng_settings_advanced,
 	.icon = &st::menuIconManage,
 }, [](SectionBuilder &builder) {
-	const auto autoUpdate = cAutoUpdate();
+	const auto autoUpdate = UseGithubUpdater()
+		? AyuModSettings::GithubAutoCheckUpdates()
+		: cAutoUpdate();
 
 	if (!autoUpdate) {
 		BuildUpdateSection(builder, true);
@@ -1466,7 +1583,7 @@ void SetupConnectionType(
 }
 
 bool HasUpdate() {
-	return !Core::UpdaterDisabled();
+	return !Core::UpdaterDisabled() || UseGithubUpdater();
 }
 
 void SetupUpdate(not_null<Ui::VerticalLayout*> container) {
@@ -1474,6 +1591,7 @@ void SetupUpdate(not_null<Ui::VerticalLayout*> container) {
 		return;
 	}
 
+	const auto useGithub = UseGithubUpdater();
 	const auto texts = Ui::CreateChild<rpl::event_stream<QString>>(
 		container.get());
 	const auto downloading = Ui::CreateChild<rpl::event_stream<bool>>(
@@ -1496,7 +1614,8 @@ void SetupUpdate(not_null<Ui::VerticalLayout*> container) {
 			container,
 			object_ptr<Ui::VerticalLayout>(container)));
 	const auto inner = options->entity();
-	const auto install = (cAlphaVersion()
+	const auto install = (useGithub
+		|| cAlphaVersion()
 		|| Core::BuildIsCanary
 		|| KSandbox::isInside())
 		? nullptr
@@ -1528,6 +1647,36 @@ void SetupUpdate(not_null<Ui::VerticalLayout*> container) {
 			st::settingsUpdateStatePosition.y());
 	}, label->lifetime());
 	label->setAttribute(Qt::WA_TransparentForMouseEvents);
+
+	if (useGithub) {
+		toggle->toggleOn(rpl::single(AyuModSettings::GithubAutoCheckUpdates()));
+		toggle->toggledValue(
+		) | rpl::filter([](bool toggled) {
+			return (toggled != AyuModSettings::GithubAutoCheckUpdates());
+		}) | rpl::on_next([](bool toggled) {
+			AyuGithubUpdater::Manager::Instance().setAutoCheckEnabled(toggled);
+		}, toggle->lifetime());
+
+		const auto isDownloadingNow =
+			(AyuGithubUpdater::Manager::Instance().status().state
+				== AyuGithubUpdater::State::Downloading);
+		options->toggleOn(rpl::combine(
+			toggle->toggledValue(),
+			downloading->events_starting_with_copy(isDownloadingNow)
+		) | rpl::map([](bool, bool downloading) {
+			return !downloading;
+		}));
+
+		BindGithubUpdaterUi(options, texts, downloading, update, version);
+
+		check->addClickHandler([] {
+			AyuGithubUpdater::Manager::Instance().check(true);
+		});
+		update->addClickHandler([] {
+			AyuGithubUpdater::Manager::Instance().showUpdateDialog();
+		});
+		return;
+	}
 
 	toggle->toggleOn(rpl::single(cAutoUpdate()));
 	toggle->toggledValue(

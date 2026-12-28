@@ -16,13 +16,21 @@ on:
         type: boolean
         default: false
       publish_release:
-        description: 'Publish all 3 built artifacts to a Draft GitHub Release'
+        description: 'Publish all 3 built artifacts to a GitHub Release'
         type: boolean
         default: false
+      release_draft:
+        description: 'Create GitHub Release as draft when publish_release is true'
+        type: boolean
+        default: true
       release_tag:
         description: 'Optional tag name when publish_release is true (default: v<version>-<short-sha>)'
         type: string
         default: ''
+      publish_flatpak_pages:
+        description: 'Update GitHub Pages Flatpak OSTree repo (gh-pages branch) for flatpak update'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -373,7 +381,7 @@ jobs:
           retention-days: 14
 
   publish-release:
-    name: Create Draft GitHub Release
+    name: Create GitHub Release
     needs: [build-windows, build-linux-flatpak]
     if: inputs.publish_release == true
     runs-on: ubuntu-24.04
@@ -391,7 +399,7 @@ jobs:
           path: release-artifacts
           merge-multiple: true
 
-      - name: Create Draft Release
+      - name: Create Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -401,7 +409,112 @@ jobs:
             SHORT_SHA="$(echo "${GITHUB_SHA}" | cut -c1-7)"
             TAG="v${VER:-0.0.0}-${SHORT_SHA}"
           fi
+          EXTRA_ARGS=()
+          if [ "${{ inputs.release_draft }}" = "true" ]; then
+            EXTRA_ARGS+=(--draft)
+          fi
           gh release create "$TAG" release-artifacts/* \
-            --draft \
+            "${EXTRA_ARGS[@]}" \
             --title "AyuGram Desktop ${TAG}" \
             --notes "Manual multi-target build (LTO=${{ inputs.enable_lto }})."
+
+  publish-flatpak-pages:
+    name: Update GitHub Pages Flatpak Repo
+    needs: [build-linux-flatpak]
+    if: inputs.publish_flatpak_pages == true
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Install Flatpak and OSTree tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak ostree gnupg
+
+      - name: Download Linux Flatpak bundle
+        uses: actions/download-artifact@v8
+        with:
+          pattern: AyuGram-*-linux-x86_64-flatpak
+          path: flatpak-artifact
+          merge-multiple: true
+
+      - name: Fetch existing gh-pages OSTree repo
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p pages-site/flatpak
+          if git clone --depth=1 --branch gh-pages "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" existing-pages 2>/dev/null; then
+            if [ -d existing-pages/flatpak/repo ]; then
+              cp -a existing-pages/flatpak/repo pages-site/flatpak/repo
+            fi
+          fi
+          if [ ! -f pages-site/flatpak/repo/config ]; then
+            ostree init --mode=archive-z2 --repo=pages-site/flatpak/repo
+          fi
+
+      - name: Import Flatpak bundle and update OSTree metadata
+        env:
+          FLATPAK_GPG_PRIVATE_KEY: ${{ secrets.FLATPAK_GPG_PRIVATE_KEY }}
+          FLATPAK_GPG_KEY_ID: ${{ secrets.FLATPAK_GPG_KEY_ID }}
+        run: |
+          BUNDLE="$(ls flatpak-artifact/*.flatpak | head -n 1)"
+          echo "Importing ${BUNDLE}"
+          GPG_ARGS=()
+          GPG_PUB_B64=""
+          if [ -n "${FLATPAK_GPG_PRIVATE_KEY}" ] && [ -n "${FLATPAK_GPG_KEY_ID}" ]; then
+            export GNUPGHOME="$(mktemp -d)"
+            chmod 700 "${GNUPGHOME}"
+            printf '%s' "${FLATPAK_GPG_PRIVATE_KEY}" | base64 -d | gpg --batch --import
+            GPG_ARGS=(--gpg-sign="${FLATPAK_GPG_KEY_ID}" --gpg-homedir="${GNUPGHOME}")
+            GPG_PUB_B64="$(gpg --export "${FLATPAK_GPG_KEY_ID}" | base64 -w 0)"
+          fi
+
+          flatpak build-import-bundle --prune "${GPG_ARGS[@]}" pages-site/flatpak/repo "${BUNDLE}"
+          flatpak build-update-repo --prune --prune-depth=3 --generate-static-deltas "${GPG_ARGS[@]}" pages-site/flatpak/repo
+
+          OWNER="$(echo "${GITHUB_REPOSITORY}" | cut -d/ -f1 | tr '[:upper:]' '[:lower:]')"
+          REPO_NAME="$(echo "${GITHUB_REPOSITORY}" | cut -d/ -f2)"
+          PAGES_BASE="https://${OWNER}.github.io/${REPO_NAME}"
+
+          touch pages-site/.nojekyll
+          {
+            echo "[Flatpak Repo]"
+            echo "Title=AyuGram Desktop (Mod)"
+            echo "Url=${PAGES_BASE}/flatpak/repo/"
+            echo "Homepage=https://github.com/${GITHUB_REPOSITORY}"
+            echo "Comment=AyuGram Desktop custom builds"
+            if [ -n "${GPG_PUB_B64}" ]; then
+              echo "GPGKey=${GPG_PUB_B64}"
+            fi
+          } > pages-site/flatpak/ayugram.flatpakrepo
+
+          REMOTE_FLAGS="--user --if-not-exists"
+          if [ -z "${GPG_PUB_B64}" ]; then
+            REMOTE_FLAGS="${REMOTE_FLAGS} --no-gpg-verify"
+          fi
+          printf '%s\n' \
+            '<!doctype html>' \
+            '<html lang="en">' \
+            '<head>' \
+            '  <meta charset="utf-8">' \
+            '  <title>AyuGram Desktop Flatpak Repository</title>' \
+            '</head>' \
+            '<body>' \
+            '  <h1>AyuGram Desktop Flatpak Repository</h1>' \
+            "  <p>Latest bundle: $(basename "${BUNDLE}")</p>" \
+            "  <pre>flatpak remote-add ${REMOTE_FLAGS} ayugram-mod ${PAGES_BASE}/flatpak/ayugram.flatpakrepo" \
+            'flatpak install --user ayugram-mod com.ayugram.desktop' \
+            'flatpak update --user com.ayugram.desktop</pre>' \
+            '</body>' \
+            '</html>' > pages-site/index.html
+
+      - name: Push updated gh-pages branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd pages-site
+          git init -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Update Flatpak OSTree repository (${GITHUB_SHA::7})"
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages:gh-pages

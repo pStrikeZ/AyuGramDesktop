@@ -270,6 +270,8 @@ set(ayugram_files
         ayu/features/comment_relay/comment_relay.h
         ayu/features/scheduled_read/scheduled_read.cpp
         ayu/features/scheduled_read/scheduled_read.h
+        ayu/features/github_updater/github_updater.cpp
+        ayu/features/github_updater/github_updater.h
         ayu/features/forward/ayu_forward.cpp
         ayu/features/forward/ayu_forward.h
         ayu/features/forward/ayu_forward_rich.cpp
@@ -3378,12 +3380,31 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/Telegram PREFIX Resources FILES ${
 
 target_include_directories(Telegram PRIVATE ${src_loc})
 
+set(AYU_BUILD_COMMIT_TIME "0")
+find_package(Git QUIET)
+if (GIT_FOUND)
+    execute_process(
+        COMMAND "${GIT_EXECUTABLE}" log -1 --format=%ct
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+        OUTPUT_VARIABLE _ayu_git_commit_time
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET
+    )
+    if (_ayu_git_commit_time MATCHES "^[0-9]+$")
+        set(AYU_BUILD_COMMIT_TIME "${_ayu_git_commit_time}")
+    endif()
+endif()
+if (AYU_BUILD_COMMIT_TIME STREQUAL "0")
+    string(TIMESTAMP AYU_BUILD_COMMIT_TIME "%s" UTC)
+endif()
+
 target_compile_definitions(Telegram
 PRIVATE
     TDESKTOP_API_ID=${TDESKTOP_API_ID}
     TDESKTOP_API_HASH=${TDESKTOP_API_HASH}
     G_LOG_DOMAIN="Telegram"
     U_STATIC_IMPLEMENTATION=1 # AyuGram: do not use __declspec(dllimport) when including icu headers
+    AYU_BUILD_COMMIT_TIME=${AYU_BUILD_COMMIT_TIME}ULL
 )
 
 get_property(is_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)

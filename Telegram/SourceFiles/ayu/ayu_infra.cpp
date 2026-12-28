@@ -7,6 +7,7 @@
 #include "ayu/ayu_infra.h"
 
 #include "ayu/data/ayu_database.h"
+#include "ayu/features/github_updater/github_updater.h"
 #include "ayu/features/scheduled_read/scheduled_read.h"
 #include "ayu/features/translator/ayu_translator.h"
 #include "ayu/ui/ayu_logo.h"
@@ -80,6 +81,7 @@ void init() {
 	InitRCManager();
 	InitTranslator();
 	ScheduledRead::Init();
+	AyuGithubUpdater::Init();
 }
 
 } // namespace AyuInfra

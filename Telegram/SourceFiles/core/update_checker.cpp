@@ -65,6 +65,10 @@ extern "C" {
 #include <unistd.h>
 #endif // !Q_OS_WIN
 
+// AyuGram includes
+#include "ayu/features/github_updater/github_updater.h"
+
+
 namespace Core {
 namespace {
 
@@ -2348,21 +2352,15 @@ ReadyUpdateInstall prepareReadyUpdate() {
 
 void UpdateApplication() {
 	if (UpdaterDisabled()) {
-		const auto url = [&] {
 #ifdef OS_WIN_STORE
-			return "https://www.microsoft.com/en-us/store/p/telegram-desktop/9nztwsqntd0s";
+		UrlClickHandler::Open(
+			"https://www.microsoft.com/en-us/store/p/telegram-desktop/9nztwsqntd0s");
 #elif defined OS_MAC_STORE // OS_WIN_STORE
-			return "https://itunes.apple.com/ae/app/telegram-desktop/id946399090";
+		UrlClickHandler::Open(
+			"https://itunes.apple.com/ae/app/telegram-desktop/id946399090");
 #else // OS_WIN_STORE || OS_MAC_STORE
-			if (KSandbox::isFlatpak()) {
-				return "https://flathub.org/apps/details/org.telegram.desktop";
-			} else if (KSandbox::isSnap()) {
-				return "https://snapcraft.io/telegram-desktop";
-			}
-			return "https://t.me/AyuGramReleases";
+		AyuGithubUpdater::Manager::Instance().check(true);
 #endif // OS_WIN_STORE || OS_MAC_STORE
-		}();
-		UrlClickHandler::Open(url);
 	} else {
 		cSetAutoUpdate(true);
 		const auto window = Core::IsAppLaunched()

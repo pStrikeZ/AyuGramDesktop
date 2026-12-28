@@ -61,4 +61,11 @@ void SetCustomFontFileRole(const QString &path, CustomFontRole role);
 [[nodiscard]] bool CustomFontFileSyntheticBold(const QString &path);
 void SetCustomFontFileSyntheticBold(const QString &path, bool enabled);
 
+[[nodiscard]] bool GithubAutoCheckUpdates();
+void SetGithubAutoCheckUpdates(bool enabled);
+[[nodiscard]] QString GithubUpdateIgnoredTag();
+void SetGithubUpdateIgnoredTag(const QString &tag);
+[[nodiscard]] QString GithubUpdateEtag();
+void SetGithubUpdateEtag(const QString &etag);
+
 } // namespace AyuModSettings

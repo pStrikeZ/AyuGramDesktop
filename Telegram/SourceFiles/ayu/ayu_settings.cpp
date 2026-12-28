@@ -86,6 +86,9 @@ base::flat_map<QString, QString> gCustomFontFamilyCache;
 std::map<std::string, std::vector<int>> gCustomFontFileWeights;
 std::map<std::string, int> gCustomFontFileRoles;
 std::map<std::string, bool> gCustomFontFileSyntheticBold;
+bool gGithubAutoCheckUpdates = true;
+QString gGithubUpdateIgnoredTag;
+QString gGithubUpdateEtag;
 
 bool PatchSfntFvarWeight(
 		QByteArray &data,
@@ -1611,6 +1614,9 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"customFontFileWeights", gCustomFontFileWeights},
 		{"customFontFileRoles", gCustomFontFileRoles},
 		{"customFontFileSyntheticBold", gCustomFontFileSyntheticBold},
+		{"githubAutoCheckUpdates", gGithubAutoCheckUpdates},
+		{"githubUpdateIgnoredTag", gGithubUpdateIgnoredTag},
+		{"githubUpdateEtag", gGithubUpdateEtag},
 		{"messageShotSettings", s._messageShotSettings}
 	};
 }
@@ -1753,6 +1759,9 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 		j,
 		"customFontFileSyntheticBold",
 		std::map<std::string, bool>{});
+	gGithubAutoCheckUpdates = ValueOr(j, "githubAutoCheckUpdates", true);
+	gGithubUpdateIgnoredTag = ValueOr(j, "githubUpdateIgnoredTag", QString());
+	gGithubUpdateEtag = ValueOr(j, "githubUpdateEtag", QString());
 
 	const auto messageShotSettings = j.find("messageShotSettings");
 	if (messageShotSettings != j.end() && messageShotSettings->is_object()) {
@@ -2278,6 +2287,42 @@ void SetCustomFontFileSyntheticBold(const QString &path, bool enabled) {
 	}
 	AyuSettings::save();
 	gCustomFontFilesUpdates.fire({});
+}
+
+bool GithubAutoCheckUpdates() {
+	return gGithubAutoCheckUpdates;
+}
+
+void SetGithubAutoCheckUpdates(bool enabled) {
+	if (gGithubAutoCheckUpdates == enabled) {
+		return;
+	}
+	gGithubAutoCheckUpdates = enabled;
+	AyuSettings::save();
+}
+
+QString GithubUpdateIgnoredTag() {
+	return gGithubUpdateIgnoredTag;
+}
+
+void SetGithubUpdateIgnoredTag(const QString &tag) {
+	if (gGithubUpdateIgnoredTag == tag) {
+		return;
+	}
+	gGithubUpdateIgnoredTag = tag;
+	AyuSettings::save();
+}
+
+QString GithubUpdateEtag() {
+	return gGithubUpdateEtag;
+}
+
+void SetGithubUpdateEtag(const QString &etag) {
+	if (gGithubUpdateEtag == etag) {
+		return;
+	}
+	gGithubUpdateEtag = etag;
+	AyuSettings::save();
 }
 
 } // namespace AyuModSettings
