@@ -32,6 +32,15 @@ void SetFxEmbedResolveTco(bool enabled);
 void SetCollapseTopBarActions(bool enabled);
 [[nodiscard]] rpl::producer<bool> CollapseTopBarActionsChanges();
 
+[[nodiscard]] bool ComposeBarCustomLayout();
+void SetComposeBarCustomLayout(bool enabled);
+[[nodiscard]] bool ComposeBarHideSendWhenEmpty();
+void SetComposeBarHideSendWhenEmpty(bool enabled);
+[[nodiscard]] std::vector<QString> ComposeBarOrder();
+void SetComposeBarOrder(std::vector<QString> order);
+void ResetComposeBarOrder();
+[[nodiscard]] rpl::producer<> ComposeBarLayoutChanges();
+
 [[nodiscard]] std::vector<QString> CustomFontFiles();
 void SetCustomFontFiles(std::vector<QString> files);
 [[nodiscard]] rpl::producer<> CustomFontFilesChanges();

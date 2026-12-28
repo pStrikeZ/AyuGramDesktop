@@ -76,6 +76,10 @@ bool gFxEmbedResolveTco = true;
 rpl::event_stream<> gFxEmbedSettingsUpdates;
 bool gCollapseTopBarActions = false;
 rpl::event_stream<bool> gCollapseTopBarActionsUpdates;
+bool gComposeBarCustomLayout = false;
+bool gComposeBarHideSendWhenEmpty = true;
+std::vector<QString> gComposeBarOrder;
+rpl::event_stream<> gComposeBarLayoutUpdates;
 std::vector<QString> gCustomFontFiles;
 rpl::event_stream<> gCustomFontFilesUpdates;
 base::flat_map<QString, QString> gCustomFontFamilyCache;
@@ -1415,6 +1419,9 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"fxEmbedTranslateLang", gFxEmbedTranslateLang},
 		{"fxEmbedResolveTco", gFxEmbedResolveTco},
 		{"collapseTopBarActions", gCollapseTopBarActions},
+		{"composeBarCustomLayout", gComposeBarCustomLayout},
+		{"composeBarHideSendWhenEmpty", gComposeBarHideSendWhenEmpty},
+		{"composeBarOrder", gComposeBarOrder},
 		{"customFontFiles", gCustomFontFiles},
 		{"customFontFileWeights", gCustomFontFileWeights},
 		{"messageShotSettings", s._messageShotSettings}
@@ -1543,6 +1550,9 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	gFxEmbedTranslateLang = ValueOr(j, "fxEmbedTranslateLang", QString());
 	gFxEmbedResolveTco = ValueOr(j, "fxEmbedResolveTco", true);
 	gCollapseTopBarActions = ValueOr(j, "collapseTopBarActions", false);
+	gComposeBarCustomLayout = ValueOr(j, "composeBarCustomLayout", false);
+	gComposeBarHideSendWhenEmpty = ValueOr(j, "composeBarHideSendWhenEmpty", true);
+	gComposeBarOrder = ValueOr(j, "composeBarOrder", std::vector<QString>{});
 	gCustomFontFiles = ValueOr(j, "customFontFiles", std::vector<QString>{});
 	gCustomFontFileWeights = ValueOr(
 		j,
@@ -1726,6 +1736,104 @@ void SetCollapseTopBarActions(bool enabled) {
 
 rpl::producer<bool> CollapseTopBarActionsChanges() {
 	return gCollapseTopBarActionsUpdates.events();
+}
+
+namespace {
+
+std::vector<QString> DefaultComposeBarOrder() {
+	return {
+		u"attach"_q,
+		u"send_as"_q,
+		u"__field__"_q,
+		u"ttl"_q,
+		u"scheduled"_q,
+		u"gift"_q,
+		u"silent"_q,
+		u"commands"_q,
+		u"emoji"_q,
+		u"send"_q,
+		u"voice"_q,
+		u"__hidden__"_q,
+	};
+}
+
+std::vector<QString> NormalizeComposeBarOrder(const std::vector<QString> &raw) {
+	const auto defaults = DefaultComposeBarOrder();
+	auto out = std::vector<QString>();
+	out.reserve(defaults.size());
+	for (const auto &id : raw) {
+		if (ranges::contains(defaults, id) && !ranges::contains(out, id)) {
+			out.push_back(id);
+		}
+	}
+	for (const auto &id : defaults) {
+		if (!ranges::contains(out, id)) {
+			if (id == u"__field__"_q) {
+				out.insert(out.begin(), id);
+			} else if (id == u"__hidden__"_q) {
+				out.push_back(id);
+			} else {
+				const auto hiddenIt = ranges::find(out, u"__hidden__"_q);
+				out.insert(hiddenIt, id);
+			}
+		}
+	}
+	const auto fieldIt = ranges::find(out, u"__field__"_q);
+	const auto hiddenIt = ranges::find(out, u"__hidden__"_q);
+	if (fieldIt != out.end() && hiddenIt != out.end() && hiddenIt < fieldIt) {
+		std::iter_swap(fieldIt, hiddenIt);
+	}
+	return out;
+}
+
+} // namespace
+
+bool ComposeBarCustomLayout() {
+	return gComposeBarCustomLayout;
+}
+
+void SetComposeBarCustomLayout(bool enabled) {
+	if (gComposeBarCustomLayout == enabled) {
+		return;
+	}
+	gComposeBarCustomLayout = enabled;
+	AyuSettings::save();
+	gComposeBarLayoutUpdates.fire({});
+}
+
+bool ComposeBarHideSendWhenEmpty() {
+	return gComposeBarHideSendWhenEmpty;
+}
+
+void SetComposeBarHideSendWhenEmpty(bool enabled) {
+	if (gComposeBarHideSendWhenEmpty == enabled) {
+		return;
+	}
+	gComposeBarHideSendWhenEmpty = enabled;
+	AyuSettings::save();
+	gComposeBarLayoutUpdates.fire({});
+}
+
+std::vector<QString> ComposeBarOrder() {
+	return NormalizeComposeBarOrder(gComposeBarOrder);
+}
+
+void SetComposeBarOrder(std::vector<QString> order) {
+	const auto normalized = NormalizeComposeBarOrder(order);
+	if (gComposeBarOrder == normalized) {
+		return;
+	}
+	gComposeBarOrder = normalized;
+	AyuSettings::save();
+	gComposeBarLayoutUpdates.fire({});
+}
+
+void ResetComposeBarOrder() {
+	SetComposeBarOrder(DefaultComposeBarOrder());
+}
+
+rpl::producer<> ComposeBarLayoutChanges() {
+	return gComposeBarLayoutUpdates.events();
 }
 
 std::vector<QString> CustomFontFiles() {

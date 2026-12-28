@@ -146,6 +146,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_layers.h"
 
 // AyuGram includes
+#include "ayu/ayu_mod_settings.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/features/comment_relay/comment_relay.h"
 #include "ayu/features/forward/ayu_forward.h"
@@ -3141,12 +3142,14 @@ void ComposeControls::init() {
 		settings.showAttachPopupChanges() | rpl::to_empty,
 		settings.showEmojiPopupChanges() | rpl::to_empty,
 		settings.channelBottomButtonChanges() | rpl::to_empty,
-		settings.removeMessageTailChanges() | rpl::to_empty
+		settings.removeMessageTailChanges() | rpl::to_empty,
+		AyuModSettings::ComposeBarLayoutChanges()
 	) | rpl::on_next([=] {
 		updateAttachBotsMenu();
 		updateSendButtonType();
 		updateControlsVisibility();
 		updateControlsGeometry(_wrap->size());
+		updateOuterGeometry(_wrap->geometry());
 		refreshSendGiftToggle();
 		orderControls();
 	}, _wrap->lifetime());
@@ -3176,7 +3179,16 @@ void ComposeControls::orderControls() {
 
 bool ComposeControls::showRecordButton() const {
 	const auto &settings = AyuSettings::getInstance();
-	if (!settings.showMicrophoneButtonInMessageField()) {
+	if (AyuModSettings::ComposeBarCustomLayout()) {
+		const auto order = AyuModSettings::ComposeBarOrder();
+		const auto hiddenIt = ranges::find(order, u"__hidden__"_q);
+		const auto voiceIt = ranges::find(order, u"voice"_q);
+		if (hiddenIt != order.end()
+			&& voiceIt != order.end()
+			&& voiceIt > hiddenIt) {
+			return false;
+		}
+	} else if (!settings.showMicrophoneButtonInMessageField()) {
 		return false;
 	}
 
@@ -5245,6 +5257,38 @@ void ComposeControls::updateSendButtonType() {
 		&& (type == Type::Send
 			|| type == Type::Record
 			|| type == Type::Round));
+	if (AyuModSettings::ComposeBarCustomLayout()) {
+		const auto order = AyuModSettings::ComposeBarOrder();
+		const auto hiddenIt = ranges::find(order, u"__hidden__"_q);
+		const auto isHiddenItem = [&](const QString &id) {
+			const auto it = ranges::find(order, id);
+			return (hiddenIt != order.end()
+				&& it != order.end()
+				&& it > hiddenIt);
+		};
+		const auto isVoiceState = (type == Type::Record || type == Type::Round);
+		const auto shouldShowSend = isVoiceState
+			? !isHiddenItem(u"voice"_q)
+			: isHiddenItem(u"send"_q)
+			? (isEditingMessage() || _recording.current() || showStopButton())
+			: AyuModSettings::ComposeBarHideSendWhenEmpty()
+			? (hasSendableContent()
+				|| isEditingMessage()
+				|| readyToForward()
+				|| _recording.current()
+				|| _voiceRecordBar->isListenState()
+				|| showStopButton())
+			: true;
+		if (_send->isHidden() == shouldShowSend) {
+			_send->setVisible(shouldShowSend);
+			updateControlsGeometry(_wrap->size());
+		} else {
+			updateControlsGeometry(_wrap->size());
+		}
+	} else if (_send->isHidden()) {
+		_send->show();
+		updateControlsGeometry(_wrap->size());
+	}
 	updateSendLockBadge();
 }
 
@@ -5263,6 +5307,238 @@ void ComposeControls::finishAnimating() {
 void ComposeControls::updateControlsGeometry(QSize size) {
 	// (_commentsShown) (_attachToggle|_replaceMedia) (_sendAs) -- _inlineResults ------ _tabbedPanel -- _fieldBarCancel (_starsReaction)
 	// (_attachDocument|_attachPhoto) _field (_ttlInfo) (_scheduled) (_silent|_botCommandStart) _tabbedSelectorToggle _send
+
+	if (AyuModSettings::ComposeBarCustomLayout()) {
+		const auto oldComposeHeight = composeFieldHeight();
+		const auto commentsShown = _commentsShown
+			&& !_commentsShown->isHidden();
+		const auto order = AyuModSettings::ComposeBarOrder();
+		std::vector<QString> leftIds;
+		std::vector<QString> rightIds;
+		auto zone = 0;
+		for (const auto &id : order) {
+			if (id == u"__field__"_q) {
+				zone = 1;
+				continue;
+			} else if (id == u"__hidden__"_q) {
+				zone = 2;
+				continue;
+			}
+			if (zone == 0) {
+				leftIds.push_back(id);
+			} else if (zone == 1) {
+				rightIds.push_back(id);
+			}
+		}
+		const auto isVoiceState = (_send->type() == Ui::SendButton::Type::Record
+			|| _send->type() == Ui::SendButton::Type::Round);
+		const auto activeSendKey = isVoiceState ? u"voice"_q : u"send"_q;
+		if (!_send->isHidden()
+			&& !ranges::contains(leftIds, activeSendKey)
+			&& !ranges::contains(rightIds, activeSendKey)) {
+			rightIds.push_back(activeSendKey);
+		}
+		struct SlotItem {
+			int width = 0;
+			Fn<void(int left, int top)> placeLeft;
+			Fn<void(int right, int top)> placeRight;
+		};
+		const auto makeWidgetSlot = [](Ui::RpWidget *w) -> std::optional<SlotItem> {
+			if (!w || w->isHidden()) {
+				return std::nullopt;
+			}
+			return SlotItem{
+				.width = w->width(),
+				.placeLeft = [=](int l, int t) { w->moveToLeft(l, t); },
+				.placeRight = [=](int r, int t) { w->moveToRight(r, t); },
+			};
+		};
+		const auto slotForId = [&](const QString &id) -> std::optional<SlotItem> {
+			if (id == u"attach"_q) {
+				return makeWidgetSlot(_attachToggle);
+			} else if (id == u"send_as"_q) {
+				return makeWidgetSlot(_sendAs.get());
+			} else if (id == u"emoji"_q) {
+				return makeWidgetSlot(_tabbedSelectorToggle.get());
+			} else if (id == u"send"_q) {
+				return !isVoiceState ? makeWidgetSlot(_send.get()) : std::nullopt;
+			} else if (id == u"voice"_q) {
+				return isVoiceState ? makeWidgetSlot(_send.get()) : std::nullopt;
+			} else if (id == u"commands"_q) {
+				return makeWidgetSlot(_botCommandStart);
+			} else if (id == u"scheduled"_q) {
+				return makeWidgetSlot(_scheduled.get());
+			} else if (id == u"silent"_q) {
+				return makeWidgetSlot(_silent.get());
+			} else if (id == u"ttl"_q) {
+				if (!_ttlInfo || !_ttlInfo->isVisible()) {
+					return std::nullopt;
+				}
+				const auto ttl = _ttlInfo.get();
+				const auto totalW = size.width();
+				return SlotItem{
+					.width = ttl->width(),
+					.placeLeft = [=](int l, int t) { ttl->move(l, t); },
+					.placeRight = [=](int r, int t) {
+						ttl->move(totalW - r - ttl->width(), t);
+					},
+				};
+			} else if (id == u"gift"_q) {
+				return makeWidgetSlot(_giftToUser.get());
+			}
+			return std::nullopt;
+		};
+
+		auto leftSlots = std::vector<SlotItem>();
+		auto leftCustomWidth = 0;
+		for (const auto &id : leftIds) {
+			if (auto s = slotForId(id)) {
+				leftCustomWidth += s->width;
+				leftSlots.push_back(std::move(*s));
+			}
+		}
+		auto rightSlots = std::vector<SlotItem>();
+		auto rightCustomWidth = 0;
+		for (const auto &id : rightIds) {
+			if (auto s = slotForId(id)) {
+				rightCustomWidth += s->width;
+				rightSlots.push_back(std::move(*s));
+			}
+		}
+
+		const auto hasLeftAny = !leftSlots.empty() || _replaceMedia || _botMenu;
+		const auto hasRightAny = !rightSlots.empty()
+			|| _editStars
+			|| _likeShown
+			|| (_toggleSuggestPost && !_toggleSuggestPost->isHidden())
+			|| _botKeyboardShow
+			|| _botKeyboardHide
+			|| _starsReaction;
+		const auto leftPad = hasLeftAny
+			? _st.padding.left()
+			: std::max(_st.fieldLeft, st::historySendPadding);
+		const auto rightPad = hasRightAny
+			? _st.padding.right()
+			: std::max(_st.padding.right(), st::historySendPadding);
+		const auto fieldWidth = size.width()
+			- (commentsShown
+				? (_commentsShown->width() + _st.commentsSkip)
+				: 0)
+			- leftPad
+			- leftCustomWidth
+			- (_botMenu ? (st::historyBotMenuSkip + _botMenu->width()) : 0)
+			- rightPad
+			- rightCustomWidth
+			- (_editStars ? _editStars->width() : 0)
+			- (_likeShown ? _like->width() : 0)
+			- ((_toggleSuggestPost && !_toggleSuggestPost->isHidden())
+				? _toggleSuggestPost->width()
+				: 0)
+			- (_botKeyboardShow ? _botKeyboardShow->width() : 0)
+			- (_botKeyboardHide ? _botKeyboardHide->width() : 0)
+			- (_starsReaction
+				? (_st.starsSkip + _starsReaction->width())
+				: 0);
+		{
+			_field->resizeToWidth(fieldWidth);
+			if (_richDraftPreview) {
+				[[maybe_unused]] const auto previewHeight
+					= _richDraftPreview->resizeGetHeight(
+					fieldWidth,
+					_st.field.heightMin,
+					st::historyComposeFieldMaxHeight);
+			}
+			const auto newComposeHeight = composeFieldHeight();
+			if (oldComposeHeight != newComposeHeight) {
+				updateHeight();
+				return;
+			}
+		}
+
+		const auto buttonsTop = size.height() - _st.attach.height;
+		auto left = 0;
+		if (commentsShown) {
+			_commentsShown->moveToLeft(left, buttonsTop);
+			left += _commentsShown->width() + _st.commentsSkip;
+		}
+		left += leftPad;
+		if (_botMenu) {
+			const auto skip = st::historyBotMenuSkip;
+			_botMenu->moveToLeft(left + skip, buttonsTop + skip);
+			left += skip + _botMenu->width();
+		}
+		if (_replaceMedia) {
+			_replaceMedia->moveToLeft(left, buttonsTop);
+		}
+		for (const auto &s : leftSlots) {
+			s.placeLeft(left, buttonsTop);
+			left += s.width;
+		}
+
+		const auto fieldHeight = composeFieldHeight();
+		const auto fieldTop = size.height() - _st.padding.bottom() - fieldHeight;
+		_field->moveToLeft(left, fieldTop);
+		if (_richDraftPreview) {
+			_richDraftPreview->moveToLeft(left, fieldTop);
+		}
+		if (_fieldDisabled) {
+			_fieldDisabled->resize(size.width(), st::historySendSize.height());
+			_fieldDisabled->moveToLeft(left, fieldTop);
+		}
+		_header->resizeToWidth(size.width());
+		_header->moveToLeft(
+			0,
+			fieldTop - _st.padding.top() - _header->height());
+
+		auto right = 0;
+		if (_starsReaction) {
+			_starsReaction->moveToRight(right, buttonsTop);
+			right += _starsReaction->width() + _st.starsSkip;
+		}
+		right += rightPad;
+		if (_editStars) {
+			_editStars->moveToRight(right, buttonsTop);
+			right += _editStars->width();
+		}
+		for (auto it = rightSlots.rbegin(); it != rightSlots.rend(); ++it) {
+			it->placeRight(right, buttonsTop);
+			right += it->width;
+		}
+		if (_like) {
+			using Type = Controls::WriteRestrictionType;
+			if (_writeRestriction.current().type == Type::PremiumRequired) {
+				_like->moveToRight(st::historySendRight, 0);
+			} else {
+				_like->moveToRight(right, buttonsTop);
+				if (_likeShown) {
+					right += _like->width();
+				}
+			}
+		}
+		if (_botKeyboardShow) {
+			_botKeyboardShow->moveToRight(right, buttonsTop);
+			right += _botKeyboardShow->width();
+		}
+		if (_botKeyboardHide) {
+			_botKeyboardHide->moveToRight(right, buttonsTop);
+			right += _botKeyboardHide->width();
+		}
+		if (_toggleSuggestPost) {
+			_toggleSuggestPost->moveToRight(right, buttonsTop);
+			if (!_toggleSuggestPost->isHidden()) {
+				right += _toggleSuggestPost->width();
+			}
+		}
+		updateAiButtonGeometry();
+		updateSendAsFileGeometry();
+		updateExpandButtonGeometry();
+		updateDiscardRichDraftGeometry();
+		_voiceRecordBar->resizeToWidth(size.width());
+		_voiceRecordBar->moveToLeft(
+			0,
+			size.height() - _voiceRecordBar->height());
+		return;
+	}
 
 	const auto &settings = AyuSettings::getInstance();
 
@@ -5448,6 +5724,18 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 
 void ComposeControls::updateControlsVisibility() {
 	const auto &settings = AyuSettings::getInstance();
+	const auto customLayout = AyuModSettings::ComposeBarCustomLayout();
+	const auto isHiddenInCustom = [&](const QString &id) {
+		if (!customLayout) {
+			return false;
+		}
+		const auto order = AyuModSettings::ComposeBarOrder();
+		const auto hiddenIt = ranges::find(order, u"__hidden__"_q);
+		const auto itemIt = ranges::find(order, id);
+		return (hiddenIt != order.end()
+			&& itemIt != order.end()
+			&& itemIt > hiddenIt);
+	};
 
 	const auto hide = hideExtraButtons()
 		|| isEditingMessage()
@@ -5455,10 +5743,12 @@ void ComposeControls::updateControlsVisibility() {
 	const auto showGiftToUser = (_mode == Mode::Normal) && !hide;
 	if (_botCommandStart) {
 		_botCommandStart->setVisible(_botCommandShown
-			&& settings.showCommandsButtonInMessageField());
+			&& (customLayout
+				? !isHiddenInCustom(u"commands"_q)
+				: settings.showCommandsButtonInMessageField()));
 	}
 	if (_silent) {
-		_silent->setVisible(!hide);
+		_silent->setVisible(!hide && !isHiddenInCustom(u"silent"_q));
 	}
 	if (_like) {
 		_like->setVisible(_likeShown);
@@ -5467,7 +5757,7 @@ void ComposeControls::updateControlsVisibility() {
 		_editStars->show();
 	}
 	if (_sendAs) {
-		_sendAs->show();
+		_sendAs->setVisible(!isHiddenInCustom(u"send_as"_q));
 	}
 	if (_replaceMedia) {
 		_replaceMedia->show();
@@ -5477,13 +5767,16 @@ void ComposeControls::updateControlsVisibility() {
 	}
 	if (_attachToggle) {
 		_attachToggle->setVisible(!_replaceMedia
-			&& settings.showAttachButtonInMessageField());
+			&& (customLayout
+				? !isHiddenInCustom(u"attach"_q)
+				: settings.showAttachButtonInMessageField()));
 	}
 	if (_scheduled) {
-		_scheduled->setVisible(!hide);
+		_scheduled->setVisible(!hide && !isHiddenInCustom(u"scheduled"_q));
 	}
 	if (_giftToUser) {
-		_giftToUser->setVisible(showGiftToUser);
+		_giftToUser->setVisible(showGiftToUser
+			&& !isHiddenInCustom(u"gift"_q));
 	}
 	if (_toggleSuggestPost) {
 		_toggleSuggestPost->setVisible(!_suggestPostActive);
@@ -5495,10 +5788,33 @@ void ComposeControls::updateControlsVisibility() {
 		_starsReaction->show();
 	}
 	_tabbedSelectorToggle->setVisible(!_botKeyboardHide
-		&& settings.showEmojiButtonInMessageField());
+		&& (customLayout
+			? !isHiddenInCustom(u"emoji"_q)
+			: settings.showEmojiButtonInMessageField()));
 	if (_ttlInfo) {
-		_ttlInfo->setVisible(
-			!hide && settings.showAutoDeleteButtonInMessageField());
+		_ttlInfo->setVisible(!hide
+			&& (customLayout
+				? !isHiddenInCustom(u"ttl"_q)
+				: settings.showAutoDeleteButtonInMessageField()));
+	}
+	if (customLayout) {
+		const auto isVoiceState = (_send->type() == Ui::SendButton::Type::Record
+			|| _send->type() == Ui::SendButton::Type::Round);
+		const auto shouldShowSend = isVoiceState
+			? !isHiddenInCustom(u"voice"_q)
+			: isHiddenInCustom(u"send"_q)
+			? (isEditingMessage() || _recording.current() || showStopButton())
+			: AyuModSettings::ComposeBarHideSendWhenEmpty()
+			? (hasSendableContent()
+				|| isEditingMessage()
+				|| readyToForward()
+				|| _recording.current()
+				|| _voiceRecordBar->isListenState()
+				|| showStopButton())
+			: true;
+		_send->setVisible(shouldShowSend);
+	} else {
+		_send->show();
 	}
 	updateAiButtonVisibility();
 	updateSendAsFileVisibility();
@@ -5596,7 +5912,9 @@ void ComposeControls::updateAiButtonGeometry() {
 	if (_aiButton->isHidden()) {
 		return;
 	}
-	const auto anchorLeft = _attachToggle ? _attachToggle->x() : _field->x();
+	const auto anchorLeft = (_attachToggle && !_attachToggle->isHidden())
+		? _attachToggle->x()
+		: _field->x();
 	const auto x = anchorLeft - st::historyAiComposeButtonPosition.x();
 	const auto y = _field->y() + st::historyAiComposeButtonPosition.y();
 	_aiButton->move(x, y);
@@ -5630,7 +5948,9 @@ void ComposeControls::updateSendAsFileGeometry() {
 	if (!_sendAsFile || _sendAsFile->isHidden()) {
 		return;
 	}
-	const auto anchorLeft = _attachToggle ? _attachToggle->x() : _field->x();
+	const auto anchorLeft = (_attachToggle && !_attachToggle->isHidden())
+		? _attachToggle->x()
+		: _field->x();
 	const auto x = anchorLeft - st::historyAiComposeButtonPosition.x();
 	const auto y = _field->y() + st::historyAiComposeButtonPosition.y();
 	_sendAsFile->move(x, y);
@@ -5854,11 +6174,50 @@ void ComposeControls::updateOuterGeometry(QRect rect) {
 		_inlineResults->moveBottom(rect.y());
 	}
 	const auto bottom = rect.y() + rect.height() - _st.attach.height;
+	const auto isItemOnLeft = [](const QString &id) {
+		if (!AyuModSettings::ComposeBarCustomLayout()) {
+			return false;
+		}
+		const auto order = AyuModSettings::ComposeBarOrder();
+		const auto fieldIt = ranges::find(order, u"__field__"_q);
+		const auto itemIt = ranges::find(order, id);
+		return (fieldIt != order.end()
+			&& itemIt != order.end()
+			&& itemIt < fieldIt);
+	};
+	const auto isItemOnRight = [](const QString &id) {
+		if (!AyuModSettings::ComposeBarCustomLayout()) {
+			return false;
+		}
+		const auto order = AyuModSettings::ComposeBarOrder();
+		const auto fieldIt = ranges::find(order, u"__field__"_q);
+		const auto hiddenIt = ranges::find(order, u"__hidden__"_q);
+		const auto itemIt = ranges::find(order, id);
+		return (fieldIt != order.end()
+			&& hiddenIt != order.end()
+			&& itemIt != order.end()
+			&& itemIt > fieldIt
+			&& itemIt < hiddenIt);
+	};
 	if (_tabbedPanel) {
-		_tabbedPanel->moveBottomRight(bottom, rect.x() + rect.width());
+		if (isItemOnLeft(u"emoji"_q)) {
+			_tabbedPanel->setShowAnimationOrigin(
+				Ui::PanelAnimation::Origin::BottomLeft);
+			_tabbedPanel->moveBottomRight(
+				bottom,
+				rect.x() + _tabbedPanel->width());
+		} else {
+			_tabbedPanel->setShowAnimationOrigin(
+				Ui::PanelAnimation::Origin::BottomRight);
+			_tabbedPanel->moveBottomRight(bottom, rect.x() + rect.width());
+		}
 	}
 	if (_attachBotsMenu) {
-		_attachBotsMenu->moveToLeft(0, bottom - _attachBotsMenu->height());
+		if (isItemOnRight(u"attach"_q)) {
+			_attachBotsMenu->moveToRight(0, bottom - _attachBotsMenu->height());
+		} else {
+			_attachBotsMenu->moveToLeft(0, bottom - _attachBotsMenu->height());
+		}
 	}
 	if (_aiTooltipManager) {
 		_aiTooltipManager->updateGeometry();

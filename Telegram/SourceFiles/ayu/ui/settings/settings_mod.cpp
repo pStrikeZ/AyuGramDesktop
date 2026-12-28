@@ -26,6 +26,7 @@
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/popup_menu.h"
+#include "ui/widgets/scroll_area.h"
 #include "ui/wrap/vertical_layout.h"
 #include "ui/wrap/vertical_layout_reorder.h"
 #include "window/window_session_controller.h"
@@ -577,6 +578,202 @@ void BuildFixEmbedPlusContent(SectionBuilder &builder) {
 	builder.addSkip();
 }
 
+[[nodiscard]] QString ComposeBarItemTitle(const QString &id) {
+	if (id == u"__field__"_q) {
+		return tr::ayu_ModComposeBarAnchorField(tr::now);
+	} else if (id == u"__hidden__"_q) {
+		return tr::ayu_ModComposeBarAnchorHidden(tr::now);
+	} else if (id == u"attach"_q) {
+		return tr::ayu_ModComposeBarItemAttach(tr::now);
+	} else if (id == u"send_as"_q) {
+		return tr::ayu_ModComposeBarItemSendAs(tr::now);
+	} else if (id == u"emoji"_q) {
+		return tr::ayu_ModComposeBarItemEmoji(tr::now);
+	} else if (id == u"send"_q) {
+		return tr::ayu_ModComposeBarItemSend(tr::now);
+	} else if (id == u"voice"_q) {
+		return tr::ayu_ModComposeBarItemVoice(tr::now);
+	} else if (id == u"commands"_q) {
+		return tr::ayu_ModComposeBarItemCommands(tr::now);
+	} else if (id == u"scheduled"_q) {
+		return tr::ayu_ModComposeBarItemScheduled(tr::now);
+	} else if (id == u"silent"_q) {
+		return tr::ayu_ModComposeBarItemSilent(tr::now);
+	} else if (id == u"ttl"_q) {
+		return tr::ayu_ModComposeBarItemTtl(tr::now);
+	} else if (id == u"gift"_q) {
+		return tr::ayu_ModComposeBarItemGift(tr::now);
+	}
+	return id;
+}
+
+void BuildComposeBarContent(SectionBuilder &builder) {
+	builder.addSkip();
+	const auto enableBtn = builder.addButton({
+		.id = u"ayu/mod_compose_bar_enable"_q,
+		.title = tr::ayu_ModComposeBarEnable(),
+		.st = &st::settingsButtonNoIcon,
+		.toggled = rpl::single(AyuModSettings::ComposeBarCustomLayout()),
+	});
+	if (enableBtn) {
+		enableBtn->toggledValue() | rpl::on_next([](bool v) {
+			AyuModSettings::SetComposeBarCustomLayout(v);
+		}, enableBtn->lifetime());
+	}
+	const auto hideEmptyBtn = builder.addButton({
+		.id = u"ayu/mod_compose_bar_hide_send_empty"_q,
+		.title = tr::ayu_ModComposeBarHideSendWhenEmpty(),
+		.st = &st::settingsButtonNoIcon,
+		.toggled = rpl::single(AyuModSettings::ComposeBarHideSendWhenEmpty()),
+	});
+	if (hideEmptyBtn) {
+		hideEmptyBtn->toggledValue() | rpl::on_next([](bool v) {
+			AyuModSettings::SetComposeBarHideSendWhenEmpty(v);
+		}, hideEmptyBtn->lifetime());
+	}
+	builder.addSkip();
+	builder.addDividerText(tr::ayu_ModComposeBarAbout());
+	builder.addSkip();
+
+	builder.add([=](const BuildContext &ctx) {
+		v::match(ctx, [=](const WidgetContext &wctx) {
+			const auto container = wctx.container;
+			const auto listWrap = container->add(
+				object_ptr<Ui::VerticalLayout>(container));
+			const auto footerWrap = container->add(
+				object_ptr<Ui::VerticalLayout>(container));
+
+			const auto reorder = container->lifetime().make_state<
+				std::unique_ptr<Ui::VerticalLayoutReorder>>();
+			const auto reorderLifetime = container->lifetime().make_state<
+				rpl::lifetime>();
+			const auto zoneLabels = container->lifetime().make_state<
+				std::map<QString, std::shared_ptr<rpl::variable<QString>>>>();
+			const auto rebuild = std::make_shared<Fn<void()>>();
+
+			const auto findScrollArea = [container]() -> Ui::ScrollArea* {
+				for (auto p = container->parentWidget(); p; p = p->parentWidget()) {
+					if (const auto scroll = dynamic_cast<Ui::ScrollArea*>(p)) {
+						return scroll;
+					}
+				}
+				return nullptr;
+			};
+			const auto refreshZoneLabels = [=](const std::vector<QString> &order) {
+				auto zone = 0;
+				for (const auto &id : order) {
+					const auto isAnchor = (id == u"__field__"_q
+						|| id == u"__hidden__"_q);
+					if (id == u"__field__"_q) {
+						zone = 1;
+					} else if (id == u"__hidden__"_q) {
+						zone = 2;
+					}
+					if (const auto it = zoneLabels->find(id);
+						it != zoneLabels->end()) {
+						*(it->second) = isAnchor
+							? QString()
+							: (zone == 0)
+							? u"L"_q
+							: (zone == 1)
+							? u"R"_q
+							: u"—"_q;
+					}
+				}
+			};
+
+			*rebuild = [=] {
+				const auto scroll = findScrollArea();
+				const auto savedScrollTop = scroll ? scroll->scrollTop() : 0;
+				reorderLifetime->destroy();
+				reorder->reset();
+				zoneLabels->clear();
+				while (listWrap->count() > 0) {
+					delete listWrap->widgetAt(0);
+				}
+				while (footerWrap->count() > 0) {
+					delete footerWrap->widgetAt(0);
+				}
+
+				const auto order = AyuModSettings::ComposeBarOrder();
+				for (const auto &id : order) {
+					const auto isAnchor = (id == u"__field__"_q
+						|| id == u"__hidden__"_q);
+					auto labelVar = std::make_shared<rpl::variable<QString>>();
+					(*zoneLabels)[id] = labelVar;
+					AddButtonWithLabel(
+						listWrap,
+						rpl::single(ComposeBarItemTitle(id)),
+						labelVar->value(),
+						isAnchor
+							? st::settingsButtonActive
+							: st::settingsButton,
+						isAnchor
+							? IconDescriptor{}
+							: IconDescriptor{ &st::stickersReorderIcon });
+				}
+				refreshZoneLabels(order);
+
+				*reorder = std::make_unique<Ui::VerticalLayoutReorder>(listWrap);
+				(*reorder)->start();
+				(*reorder)->updates(
+				) | rpl::on_next([=](Ui::VerticalLayoutReorder::Single data) {
+					if (data.state == Ui::VerticalLayoutReorder::State::Applied) {
+						auto updated = AyuModSettings::ComposeBarOrder();
+						if (data.oldPosition >= 0
+							&& data.newPosition >= 0
+							&& data.oldPosition < int(updated.size())
+							&& data.newPosition < int(updated.size())) {
+							base::reorder(
+								updated,
+								data.oldPosition,
+								data.newPosition);
+							AyuModSettings::SetComposeBarOrder(updated);
+							const auto saved = AyuModSettings::ComposeBarOrder();
+							if (saved == updated) {
+								refreshZoneLabels(saved);
+							} else {
+								Ui::PostponeCall(container, [=] {
+									(*rebuild)();
+								});
+							}
+						}
+					}
+				}, *reorderLifetime);
+
+				Ui::AddSkip(footerWrap);
+				Ui::AddDivider(footerWrap);
+				Ui::AddSkip(footerWrap);
+				const auto resetBtn = footerWrap->add(
+					object_ptr<Ui::SettingsButton>(
+						footerWrap,
+						tr::ayu_ModComposeBarReset(),
+						st::settingsAttentionButton));
+				resetBtn->setClickedCallback([=] {
+					AyuModSettings::ResetComposeBarOrder();
+					Ui::PostponeCall(container, [=] {
+						(*rebuild)();
+					});
+				});
+
+				if (container->width() > 0) {
+					listWrap->resizeToWidth(container->width());
+					footerWrap->resizeToWidth(container->width());
+				}
+				if (scroll && savedScrollTop > 0) {
+					Ui::PostponeCall(scroll, [=] {
+						scroll->scrollToY(savedScrollTop);
+					});
+				}
+			};
+
+			(*rebuild)();
+		}, [&](const SearchContext &) {
+		});
+	});
+	builder.addSkip();
+}
+
 void BuildContent(SectionBuilder &builder) {
 	builder.addSkip();
 	builder.addSectionButton({
@@ -598,6 +795,11 @@ void BuildContent(SectionBuilder &builder) {
 		.title = tr::ayu_ModFixEmbedPlus(),
 		.targetSection = AyuFixEmbedPlus::Id(),
 		.icon = { &st::menuIconLink },
+	});
+	builder.addSectionButton({
+		.title = tr::ayu_ModComposeBarLayout(),
+		.targetSection = AyuComposeBar::Id(),
+		.icon = { &st::menuIconManage },
 	});
 
 	builder.addSkip();
@@ -643,6 +845,15 @@ const auto kFixEmbedPlusMeta = BuildHelper({
 	.icon = &st::menuIconLink,
 }, [](SectionBuilder &builder) {
 	BuildFixEmbedPlusContent(builder);
+});
+
+const auto kComposeBarMeta = BuildHelper({
+	.id = AyuComposeBar::Id(),
+	.parentId = AyuMod::Id(),
+	.title = &tr::ayu_ModComposeBarLayout,
+	.icon = &st::menuIconManage,
+}, [](SectionBuilder &builder) {
+	BuildComposeBarContent(builder);
 });
 
 } // namespace
@@ -708,6 +919,27 @@ void AyuFixEmbedPlus::setupContent() {
 
 Type AyuFixEmbedPlusId() {
 	return AyuFixEmbedPlus::Id();
+}
+
+rpl::producer<QString> AyuComposeBar::title() {
+	return tr::ayu_ModComposeBarLayout();
+}
+
+AyuComposeBar::AyuComposeBar(
+	QWidget *parent,
+	not_null<Window::SessionController*> controller)
+: Section(parent, controller) {
+	setupContent();
+}
+
+void AyuComposeBar::setupContent() {
+	const auto content = Ui::CreateChild<Ui::VerticalLayout>(this);
+	build(content, kComposeBarMeta.build);
+	Ui::ResizeFitChild(this, content);
+}
+
+Type AyuComposeBarId() {
+	return AyuComposeBar::Id();
 }
 
 } // namespace Settings

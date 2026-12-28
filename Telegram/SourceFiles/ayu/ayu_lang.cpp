@@ -201,6 +201,25 @@ void AyuLanguage::applyBuiltinTranslations() {
 	apply("ayu_ModMenuGroupManage", "管理与工具", "管理與工具");
 	apply("ayu_ModMenuGroupCreate", "发布与动态", "發布與動態");
 	apply("ayu_ModMenuGroupCleanup", "清理与操作", "清理與操作");
+	apply("ayu_ModComposeBarLayout", "输入栏布局", "輸入列佈局");
+	apply("ayu_ModComposeBarEnable", "启用自定义输入栏布局", "啟用自訂輸入列佈局");
+	apply("ayu_ModComposeBarHideSendWhenEmpty", "空输入时隐藏发送按钮", "空輸入時隱藏傳送按鈕");
+	apply("ayu_ModComposeBarAbout",
+		"将按钮拖到「文本输入框」上方放在左侧、下方放在右侧、拖到「已隐藏」下方禁用。将动态按钮放在靠近「文本输入框」的内侧可避免固定按钮跳动。AI 编辑器仍由原开关单独控制。",
+		"將按鈕拖到「文字輸入框」上方放在左側、下方放在右側、拖到「已隱藏」下方停用。將動態按鈕放在靠近「文字輸入框」的內側可避免固定按鈕跳動。AI 編輯器仍由原開關單獨控制。");
+	apply("ayu_ModComposeBarAnchorField", "── 文本输入框 ──", "── 文字輸入框 ──");
+	apply("ayu_ModComposeBarAnchorHidden", "── 已隐藏 ──", "── 已隱藏 ──");
+	apply("ayu_ModComposeBarItemAttach", "附件", "附件");
+	apply("ayu_ModComposeBarItemSendAs", "发件身份（动态）", "發件身份（動態）");
+	apply("ayu_ModComposeBarItemEmoji", "表情 / 贴纸 / GIF", "表情 / 貼圖 / GIF");
+	apply("ayu_ModComposeBarItemSend", "发送", "傳送");
+	apply("ayu_ModComposeBarItemVoice", "语音 / 圆形视频（动态）", "語音 / 圓形影片（動態）");
+	apply("ayu_ModComposeBarItemCommands", "Bot 命令（动态）", "Bot 指令（動態）");
+	apply("ayu_ModComposeBarItemScheduled", "定时消息（动态）", "定時訊息（動態）");
+	apply("ayu_ModComposeBarItemSilent", "静默发送（动态）", "靜默傳送（動態）");
+	apply("ayu_ModComposeBarItemTtl", "自动销毁（动态）", "自動銷毀（動態）");
+	apply("ayu_ModComposeBarItemGift", "发送礼物（动态）", "贈送禮物（動態）");
+	apply("ayu_ModComposeBarReset", "恢复默认布局", "恢復預設佈局");
 	apply("ayu_ModTwitterFixupxIv", "X / Twitter / Bluesky 走 FxEmbed 即时预览", "X / Twitter / Bluesky 走 FxEmbed 即時預覽");
 	apply("ayu_ModFxEmbedTwitterDomain", "X / Twitter 实例域名（i. 格式）", "X / Twitter 實例網域（i. 格式）");
 	apply("ayu_ModFxEmbedBlueskyIv", "启用 Bluesky 即时预览", "啟用 Bluesky 即時預覽");
