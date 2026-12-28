@@ -84,6 +84,8 @@ std::vector<QString> gCustomFontFiles;
 rpl::event_stream<> gCustomFontFilesUpdates;
 base::flat_map<QString, QString> gCustomFontFamilyCache;
 std::map<std::string, std::vector<int>> gCustomFontFileWeights;
+std::map<std::string, int> gCustomFontFileRoles;
+std::map<std::string, bool> gCustomFontFileSyntheticBold;
 
 bool PatchSfntFvarWeight(
 		QByteArray &data,
@@ -208,6 +210,189 @@ void PatchVariableFontWeight(
 		}
 	} else {
 		PatchSfntFvarWeight(data, 0, regularWeight, boldWeight);
+	}
+}
+
+uint32 ComputeSfntChecksum(const QByteArray &data, uint32 off, uint32 len) {
+	const auto size = uint32(data.size());
+	const auto raw = reinterpret_cast<const uchar*>(data.constData());
+	auto sum = uint32(0);
+	const auto nLongs = (len + 3) / 4;
+	for (uint32 i = 0; i < nLongs; ++i) {
+		const auto pos = off + i * 4;
+		if (pos + 4 <= size) {
+			sum += qFromBigEndian<quint32>(raw + pos);
+		} else if (pos < size) {
+			uchar buf[4] = { 0, 0, 0, 0 };
+			for (uint32 j = 0; pos + j < size && j < 4; ++j) {
+				buf[j] = raw[pos + j];
+			}
+			sum += qFromBigEndian<quint32>(buf);
+		}
+	}
+	return sum;
+}
+
+QByteArray BuildSfntNameTable(const QString &family, bool asBold) {
+	const auto sub = asBold ? u"Bold"_q : u"Regular"_q;
+	const auto full = asBold ? (family + u" Bold"_q) : family;
+	const auto ps = asBold ? (family + u"-Bold"_q) : (family + u"-Regular"_q);
+	const std::pair<uint16, QString> entries[] = {
+		{ 1, family },
+		{ 2, sub },
+		{ 4, full },
+		{ 6, ps },
+		{ 16, family },
+		{ 17, sub },
+	};
+	struct NameRec {
+		uint16 platformId;
+		uint16 encodingId;
+		uint16 languageId;
+		uint16 nameId;
+		QByteArray bytes;
+	};
+	std::vector<NameRec> recs;
+	recs.reserve(std::size(entries) * 2);
+	for (const auto &[id, str] : entries) {
+		recs.push_back({ 1, 0, 0, id, str.toLatin1() });
+	}
+	for (const auto &[id, str] : entries) {
+		QByteArray utf16;
+		utf16.resize(str.size() * 2);
+		for (int i = 0; i < str.size(); ++i) {
+			qToBigEndian<quint16>(
+				str[i].unicode(),
+				reinterpret_cast<uchar*>(utf16.data()) + i * 2);
+		}
+		recs.push_back({ 3, 1, 0x0409, id, std::move(utf16) });
+	}
+	const auto count = uint16(recs.size());
+	const auto stringOffset = uint16(6 + count * 12);
+	auto storage = QByteArray();
+	auto header = QByteArray(stringOffset, '\0');
+	const auto h = reinterpret_cast<uchar*>(header.data());
+	qToBigEndian<quint16>(0, h + 0);
+	qToBigEndian<quint16>(count, h + 2);
+	qToBigEndian<quint16>(stringOffset, h + 4);
+	for (uint16 i = 0; i < count; ++i) {
+		const auto recOff = 6 + uint32(i) * 12;
+		const auto strOff = uint16(storage.size());
+		const auto strLen = uint16(recs[i].bytes.size());
+		qToBigEndian<quint16>(recs[i].platformId, h + recOff + 0);
+		qToBigEndian<quint16>(recs[i].encodingId, h + recOff + 2);
+		qToBigEndian<quint16>(recs[i].languageId, h + recOff + 4);
+		qToBigEndian<quint16>(recs[i].nameId, h + recOff + 6);
+		qToBigEndian<quint16>(strLen, h + recOff + 8);
+		qToBigEndian<quint16>(strOff, h + recOff + 10);
+		storage.append(recs[i].bytes);
+	}
+	return header + storage;
+}
+
+bool PatchSfntStaticStyle(
+		QByteArray &data,
+		uint32 sfntOffset,
+		const QString &newFamily,
+		bool asBold) {
+	if (sfntOffset + 12 > uint32(data.size())) {
+		return false;
+	}
+	const auto numTables = qFromBigEndian<quint16>(
+		reinterpret_cast<const uchar*>(data.constData()) + sfntOffset + 4);
+	if (sfntOffset + 12 + uint32(numTables) * 16 > uint32(data.size())) {
+		return false;
+	}
+
+	auto os2RecOff = uint32(0);
+	auto headRecOff = uint32(0);
+	auto nameRecOff = uint32(0);
+	for (uint16 i = 0; i < numTables; ++i) {
+		const auto rec = sfntOffset + 12 + uint32(i) * 16;
+		const auto tag = qFromBigEndian<quint32>(
+			reinterpret_cast<const uchar*>(data.constData()) + rec);
+		if (tag == 0x4F532F32u) { // 'OS/2'
+			os2RecOff = rec;
+		} else if (tag == 0x68656164u) { // 'head'
+			headRecOff = rec;
+		} else if (tag == 0x6E616D65u) { // 'name'
+			nameRecOff = rec;
+		}
+	}
+
+	if (os2RecOff) {
+		const auto raw = reinterpret_cast<uchar*>(data.data());
+		const auto off = qFromBigEndian<quint32>(raw + os2RecOff + 8);
+		const auto len = qFromBigEndian<quint32>(raw + os2RecOff + 12);
+		if (off + len <= uint32(data.size()) && len >= 64) {
+			qToBigEndian<quint16>(asBold ? 700 : 400, raw + off + 4);
+			auto sel = qFromBigEndian<quint16>(raw + off + 62);
+			sel = uint16((sel & ~(0x0020u | 0x0040u))
+				| (asBold ? 0x0020u : 0x0040u));
+			qToBigEndian<quint16>(sel, raw + off + 62);
+			const auto csum = ComputeSfntChecksum(data, off, len);
+			qToBigEndian<quint32>(csum, raw + os2RecOff + 4);
+		}
+	}
+
+	if (headRecOff) {
+		const auto raw = reinterpret_cast<uchar*>(data.data());
+		const auto off = qFromBigEndian<quint32>(raw + headRecOff + 8);
+		const auto len = qFromBigEndian<quint32>(raw + headRecOff + 12);
+		if (off + len <= uint32(data.size()) && len >= 46) {
+			auto macStyle = qFromBigEndian<quint16>(raw + off + 44);
+			macStyle = asBold
+				? uint16(macStyle | 0x0001u)
+				: uint16(macStyle & ~0x0001u);
+			qToBigEndian<quint16>(macStyle, raw + off + 44);
+			const auto csum = ComputeSfntChecksum(data, off, len);
+			qToBigEndian<quint32>(csum, raw + headRecOff + 4);
+		}
+	}
+
+	if (nameRecOff && !newFamily.isEmpty()) {
+		const auto nameTable = BuildSfntNameTable(newFamily, asBold);
+		while (data.size() % 4 != 0) {
+			data.append('\0');
+		}
+		const auto newOff = uint32(data.size());
+		const auto newLen = uint32(nameTable.size());
+		data.append(nameTable);
+		while (data.size() % 4 != 0) {
+			data.append('\0');
+		}
+		const auto csum = ComputeSfntChecksum(data, newOff, newLen);
+		const auto raw = reinterpret_cast<uchar*>(data.data());
+		qToBigEndian<quint32>(csum, raw + nameRecOff + 4);
+		qToBigEndian<quint32>(newOff, raw + nameRecOff + 8);
+		qToBigEndian<quint32>(newLen, raw + nameRecOff + 12);
+	}
+	return true;
+}
+
+void PatchStaticFontStyle(
+		QByteArray &data,
+		const QString &newFamily,
+		bool asBold) {
+	if (data.size() < 12) {
+		return;
+	}
+	const auto raw = reinterpret_cast<const uchar*>(data.constData());
+	const auto tag = qFromBigEndian<quint32>(raw);
+	if (tag == 0x74746366u) { // 'ttcf'
+		const auto numFonts = qFromBigEndian<quint32>(raw + 8);
+		if (12 + numFonts * 4 <= uint32(data.size())) {
+			std::vector<uint32> offsets;
+			offsets.reserve(numFonts);
+			for (uint32 i = 0; i < numFonts; ++i) {
+				offsets.push_back(qFromBigEndian<quint32>(raw + 12 + i * 4));
+			}
+			for (const auto off : offsets) {
+				PatchSfntStaticStyle(data, off, newFamily, asBold);
+			}
+		}
+	} else {
+		PatchSfntStaticStyle(data, 0, newFamily, asBold);
 	}
 }
 
@@ -1424,6 +1609,8 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"composeBarOrder", gComposeBarOrder},
 		{"customFontFiles", gCustomFontFiles},
 		{"customFontFileWeights", gCustomFontFileWeights},
+		{"customFontFileRoles", gCustomFontFileRoles},
+		{"customFontFileSyntheticBold", gCustomFontFileSyntheticBold},
 		{"messageShotSettings", s._messageShotSettings}
 	};
 }
@@ -1558,6 +1745,14 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 		j,
 		"customFontFileWeights",
 		std::map<std::string, std::vector<int>>{});
+	gCustomFontFileRoles = ValueOr(
+		j,
+		"customFontFileRoles",
+		std::map<std::string, int>{});
+	gCustomFontFileSyntheticBold = ValueOr(
+		j,
+		"customFontFileSyntheticBold",
+		std::map<std::string, bool>{});
 
 	const auto messageShotSettings = j.find("messageShotSettings");
 	if (messageShotSettings != j.end() && messageShotSettings->is_object()) {
@@ -1857,43 +2052,105 @@ QString ApplyCustomFontFiles() {
 	if (gCustomFontFiles.empty()) {
 		return QString();
 	}
-	auto families = QStringList();
+	auto regEntries = std::vector<QString>();
+	auto boldEntries = std::vector<QString>();
 	for (const auto &path : gCustomFontFiles) {
-		if (path.startsWith(u"builtin:"_q)) {
-			const auto builtinFamily = path.mid(8).trimmed();
-			if (!builtinFamily.isEmpty() && !families.contains(builtinFamily)) {
-				families.push_back(builtinFamily);
-			}
-			continue;
+		const auto role = path.startsWith(u"builtin:"_q)
+			? CustomFontRole::Both
+			: CustomFontFileRole(path);
+		if (role == CustomFontRole::Both || role == CustomFontRole::RegularOnly) {
+			regEntries.push_back(path);
 		}
+		if (role == CustomFontRole::Both || role == CustomFontRole::BoldOnly) {
+			boldEntries.push_back(path);
+		}
+	}
+
+	const auto loadRawFont = [](const QString &path) -> QByteArray {
 		auto file = QFile(path);
 		if (!file.open(QIODevice::ReadOnly)) {
 			LOG(("Font Error: could not open custom font '%1'.").arg(path));
-			continue;
+			return QByteArray();
 		}
 		auto data = file.readAll();
 		if (data.isEmpty()) {
 			LOG(("Font Error: custom font '%1' is empty.").arg(path));
-			continue;
+			return QByteArray();
 		}
 		const auto [regW, bldW] = CustomFontFileWeight(path);
 		if (regW > 0 || bldW > 0) {
 			PatchVariableFontWeight(data, regW, bldW);
 		}
-		const auto id = QFontDatabase::addApplicationFontFromData(data);
-		if (id < 0) {
-			LOG(("Font Error: could not add custom font '%1'.").arg(path));
+		return data;
+	};
+
+	auto families = QStringList();
+	const auto pushUnique = [&](const QString &family) {
+		if (!family.isEmpty() && !families.contains(family)) {
+			families.push_back(family);
+		}
+	};
+
+	const auto slotCount = std::max(regEntries.size(), boldEntries.size());
+	for (size_t slot = 0; slot < slotCount; ++slot) {
+		const auto reg = (slot < regEntries.size()) ? regEntries[slot] : QString();
+		const auto bld = (slot < boldEntries.size()) ? boldEntries[slot] : QString();
+		const auto slotFamily = u"AyuModFont_%1"_q.arg(slot);
+
+		if (reg == bld) {
+			if (reg.isEmpty()) {
+				continue;
+			}
+			if (reg.startsWith(u"builtin:"_q)) {
+				pushUnique(reg.mid(8).trimmed());
+				continue;
+			}
+			auto data = loadRawFont(reg);
+			if (data.isEmpty()) {
+				continue;
+			}
+			if (CustomFontFileSyntheticBold(reg)) {
+				PatchStaticFontStyle(data, slotFamily, false);
+			}
+			const auto id = QFontDatabase::addApplicationFontFromData(data);
+			if (id < 0) {
+				LOG(("Font Error: could not add custom font '%1'.").arg(reg));
+				continue;
+			}
+			const auto loaded = QFontDatabase::applicationFontFamilies(id);
+			if (!loaded.isEmpty() && !CustomFontFileSyntheticBold(reg)) {
+				gCustomFontFamilyCache[reg] = loaded.join(u", "_q);
+			}
+			for (const auto &family : loaded) {
+				LOG(("Font: from '%1' loaded '%2'").arg(reg, family));
+				pushUnique(family);
+			}
 			continue;
 		}
-		const auto loaded = QFontDatabase::applicationFontFamilies(id);
-		if (!loaded.isEmpty()) {
-			gCustomFontFamilyCache[path] = loaded.join(u", "_q);
-		}
-		for (const auto &family : loaded) {
-			LOG(("Font: from '%1' loaded '%2'").arg(path, family));
-			if (!families.contains(family)) {
-				families.push_back(family);
+
+		auto registeredAny = false;
+		if (!reg.isEmpty()) {
+			if (reg.startsWith(u"builtin:"_q)) {
+				pushUnique(reg.mid(8).trimmed());
+			} else if (auto data = loadRawFont(reg); !data.isEmpty()) {
+				PatchStaticFontStyle(data, slotFamily, false);
+				if (QFontDatabase::addApplicationFontFromData(data) >= 0) {
+					registeredAny = true;
+				}
 			}
+		}
+		if (!bld.isEmpty()) {
+			if (bld.startsWith(u"builtin:"_q)) {
+				pushUnique(bld.mid(8).trimmed());
+			} else if (auto data = loadRawFont(bld); !data.isEmpty()) {
+				PatchStaticFontStyle(data, slotFamily, true);
+				if (QFontDatabase::addApplicationFontFromData(data) >= 0) {
+					registeredAny = true;
+				}
+			}
+		}
+		if (registeredAny) {
+			pushUnique(slotFamily);
 		}
 	}
 	if (families.isEmpty()) {
@@ -1965,6 +2222,59 @@ void SetCustomFontFileWeight(
 			return;
 		}
 		gCustomFontFileWeights[key] = val;
+	}
+	AyuSettings::save();
+	gCustomFontFilesUpdates.fire({});
+}
+
+CustomFontRole CustomFontFileRole(const QString &path) {
+	const auto key = path.toStdString();
+	if (const auto i = gCustomFontFileRoles.find(key);
+			i != end(gCustomFontFileRoles)) {
+		if (i->second == int(CustomFontRole::RegularOnly)) {
+			return CustomFontRole::RegularOnly;
+		} else if (i->second == int(CustomFontRole::BoldOnly)) {
+			return CustomFontRole::BoldOnly;
+		}
+	}
+	return CustomFontRole::Both;
+}
+
+void SetCustomFontFileRole(const QString &path, CustomFontRole role) {
+	const auto key = path.toStdString();
+	if (role == CustomFontRole::Both) {
+		if (gCustomFontFileRoles.erase(key) == 0) {
+			return;
+		}
+	} else {
+		if (const auto i = gCustomFontFileRoles.find(key);
+				i != end(gCustomFontFileRoles) && i->second == int(role)) {
+			return;
+		}
+		gCustomFontFileRoles[key] = int(role);
+	}
+	AyuSettings::save();
+	gCustomFontFilesUpdates.fire({});
+}
+
+bool CustomFontFileSyntheticBold(const QString &path) {
+	const auto key = path.toStdString();
+	const auto i = gCustomFontFileSyntheticBold.find(key);
+	return (i != end(gCustomFontFileSyntheticBold)) ? i->second : false;
+}
+
+void SetCustomFontFileSyntheticBold(const QString &path, bool enabled) {
+	const auto key = path.toStdString();
+	if (!enabled) {
+		if (gCustomFontFileSyntheticBold.erase(key) == 0) {
+			return;
+		}
+	} else {
+		if (const auto i = gCustomFontFileSyntheticBold.find(key);
+				i != end(gCustomFontFileSyntheticBold) && i->second) {
+			return;
+		}
+		gCustomFontFileSyntheticBold[key] = true;
 	}
 	AyuSettings::save();
 	gCustomFontFilesUpdates.fire({});

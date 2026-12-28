@@ -257,6 +257,11 @@ void AyuLanguage::applyBuiltinTranslations() {
 	apply("ayu_ModCustomFontWeightRegular", "设置常规字重（VF wght）", "設定常規字重（VF wght）");
 	apply("ayu_ModCustomFontWeightBold", "设置粗体字重（VF wght）", "設定粗體字重（VF wght）");
 	apply("ayu_ModCustomFontWeightAuto", "自动", "自動");
+	apply("ayu_ModCustomFontRoleBoth", "作用于标准 + 粗体", "作用於標準 + 粗體");
+	apply("ayu_ModCustomFontRoleRegular", "仅标准字形", "僅標準字形");
+	apply("ayu_ModCustomFontRoleBold", "仅粗体字形", "僅粗體字形");
+	apply("ayu_ModCustomFontSyntheticBold", "伪粗体合成（单文件静态字体）", "偽粗體合成（單檔靜態字體）");
+	apply("ayu_ModCustomFontSyntheticBoldShort", "伪粗体", "偽粗體");
 	apply("ayu_LoadingInstantView", "正在加载即时预览...", "正在載入即時預覽...");
 	apply("ayu_CategoryScheduledRead", "定时清未读", "定時清未讀");
 	apply("ayu_ScheduledReadRulesTitle", "当前账号规则", "目前帳號規則");

@@ -10168,6 +10168,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_ModCustomFontWeightRegular" = "Set Regular Weight (VF wght)";
 "ayu_ModCustomFontWeightBold" = "Set Bold Weight (VF wght)";
 "ayu_ModCustomFontWeightAuto" = "Auto";
+"ayu_ModCustomFontRoleBoth" = "Apply to Regular / Bold";
+"ayu_ModCustomFontRoleRegular" = "Regular Only";
+"ayu_ModCustomFontRoleBold" = "Bold Only";
+"ayu_ModCustomFontSyntheticBold" = "Synthetic Bold (Single Static Font)";
+"ayu_ModCustomFontSyntheticBoldShort" = "Synth Bold";
 "ayu_LoadingInstantView" = "Loading Instant View...";
 "ayu_CategoryScheduledRead" = "Scheduled Read";
 "ayu_ScheduledReadRulesTitle" = "Rules (Current Account)";

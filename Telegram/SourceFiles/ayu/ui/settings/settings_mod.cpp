@@ -294,11 +294,27 @@ void BuildCustomFontsContent(SectionBuilder &builder) {
 						+ displayName;
 					const auto family = AyuModSettings::InspectCustomFontFile(path);
 					const auto [fileRegW, fileBldW] = AyuModSettings::CustomFontFileWeight(path);
+					const auto role = isBuiltIn
+						? AyuModSettings::CustomFontRole::Both
+						: AyuModSettings::CustomFontFileRole(path);
+					const auto synthBold = !isBuiltIn
+						&& (role == AyuModSettings::CustomFontRole::Both)
+						&& AyuModSettings::CustomFontFileSyntheticBold(path);
 					auto label = isBuiltIn
 						? tr::ayu_ModCustomFontFilesBuiltIn(tr::now)
 						: (family.isEmpty()
 							? tr::ayu_ModCustomFontFilesMissing(tr::now)
 							: family);
+					if (role == AyuModSettings::CustomFontRole::RegularOnly) {
+						label += u" · "_q
+							+ tr::ayu_ModCustomFontRoleRegular(tr::now);
+					} else if (role == AyuModSettings::CustomFontRole::BoldOnly) {
+						label += u" · "_q
+							+ tr::ayu_ModCustomFontRoleBold(tr::now);
+					} else if (synthBold) {
+						label += u" · "_q
+							+ tr::ayu_ModCustomFontSyntheticBoldShort(tr::now);
+					}
 					if (!isBuiltIn && (fileRegW > 0 || fileBldW > 0)) {
 						label += u" · "_q
 							+ FormatFontWeightShort(fileRegW)
@@ -319,6 +335,49 @@ void BuildCustomFontsContent(SectionBuilder &builder) {
 							btn,
 							st::defaultPopupMenu);
 						if (!isBuiltIn) {
+							const auto curRole = AyuModSettings::CustomFontFileRole(path);
+							const auto addRoleAction = [&](
+									AyuModSettings::CustomFontRole targetRole,
+									const QString &text) {
+								const auto prefix = (curRole == targetRole)
+									? u"✓ "_q
+									: QString();
+								(*menu)->addAction(prefix + text, [=] {
+									if (AyuModSettings::CustomFontFileRole(path) != targetRole) {
+										*dirty = true;
+										AyuModSettings::SetCustomFontFileRole(path, targetRole);
+										Ui::PostponeCall(container, [=] {
+											(*rebuild)();
+										});
+									}
+								});
+							};
+							addRoleAction(
+								AyuModSettings::CustomFontRole::Both,
+								tr::ayu_ModCustomFontRoleBoth(tr::now));
+							addRoleAction(
+								AyuModSettings::CustomFontRole::RegularOnly,
+								tr::ayu_ModCustomFontRoleRegular(tr::now));
+							addRoleAction(
+								AyuModSettings::CustomFontRole::BoldOnly,
+								tr::ayu_ModCustomFontRoleBold(tr::now));
+							if (curRole == AyuModSettings::CustomFontRole::Both) {
+								const auto curSynth =
+									AyuModSettings::CustomFontFileSyntheticBold(path);
+								(*menu)->addAction(
+									(curSynth ? u"✓ "_q : QString())
+										+ tr::ayu_ModCustomFontSyntheticBold(tr::now),
+									[=] {
+										*dirty = true;
+										AyuModSettings::SetCustomFontFileSyntheticBold(
+											path,
+											!curSynth);
+										Ui::PostponeCall(container, [=] {
+											(*rebuild)();
+										});
+									});
+							}
+							(*menu)->addSeparator();
 							(*menu)->addAction(
 								tr::ayu_ModCustomFontWeightRegular(tr::now),
 								[=] {
@@ -363,6 +422,7 @@ void BuildCustomFontsContent(SectionBuilder &builder) {
 											}
 										}));
 								});
+							(*menu)->addSeparator();
 						}
 						(*menu)->addAction(
 							tr::ayu_ModCustomFontFilesRemove(tr::now),

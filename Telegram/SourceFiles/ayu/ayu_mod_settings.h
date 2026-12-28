@@ -50,4 +50,15 @@ void SetCustomFontFiles(std::vector<QString> files);
 [[nodiscard]] std::pair<int, int> CustomFontFileWeight(const QString &path);
 void SetCustomFontFileWeight(const QString &path, int regularWeight, int boldWeight);
 
+enum class CustomFontRole {
+	Both = 0,
+	RegularOnly = 1,
+	BoldOnly = 2,
+};
+
+[[nodiscard]] CustomFontRole CustomFontFileRole(const QString &path);
+void SetCustomFontFileRole(const QString &path, CustomFontRole role);
+[[nodiscard]] bool CustomFontFileSyntheticBold(const QString &path);
+void SetCustomFontFileSyntheticBold(const QString &path, bool enabled);
+
 } // namespace AyuModSettings
