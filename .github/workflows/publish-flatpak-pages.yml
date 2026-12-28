@@ -1,0 +1,93 @@
+name: Publish Flatpak Pages Repo
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional public GitHub Release tag containing *-linux-x86_64.tar.xz (leave empty for latest release)'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publish-flatpak-pages:
+    name: Publish Flatpak extra-data Repo to GitHub Pages
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Checkout repository (for helper script and XDG assets)
+        uses: actions/checkout@v7
+        with:
+          submodules: false
+          fetch-depth: 1
+
+      - name: Install Flatpak and OSTree tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak ostree gnupg jq
+
+      - name: Configure GitHub Pages
+        id: pages
+        uses: actions/configure-pages@v6
+        with:
+          enablement: true
+
+      - name: Build extra-data Flatpak OSTree Pages site
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          FLATPAK_GPG_PRIVATE_KEY: ${{ secrets.FLATPAK_GPG_PRIVATE_KEY }}
+          FLATPAK_GPG_KEY_ID: ${{ secrets.FLATPAK_GPG_KEY_ID }}
+        run: |
+          if [ -n "${RELEASE_TAG}" ]; then
+            REL_JSON="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${RELEASE_TAG}")"
+          else
+            REL_JSON="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest")"
+          fi
+          IS_DRAFT="$(echo "${REL_JSON}" | jq -r '.draft')"
+          TAG_NAME="$(echo "${REL_JSON}" | jq -r '.tag_name')"
+          if [ "${IS_DRAFT}" = "true" ]; then
+            echo "Release ${TAG_NAME} is a draft; extra-data requires a published release" >&2
+            exit 1
+          fi
+          ASSET_JSON="$(echo "${REL_JSON}" | jq -c '.assets[] | select(.name | endswith("-linux-x86_64.tar.xz"))' | head -n 1)"
+          if [ -z "${ASSET_JSON}" ]; then
+            echo "No *-linux-x86_64.tar.xz asset found in release ${TAG_NAME}" >&2
+            exit 1
+          fi
+          EXTRA_URL="$(echo "${ASSET_JSON}" | jq -r '.browser_download_url')"
+          EXTRA_SIZE="$(echo "${ASSET_JSON}" | jq -r '.size')"
+          EXTRA_SHA256="$(echo "${ASSET_JSON}" | jq -r '.digest // empty' | sed 's/^sha256://')"
+          if [ -z "${EXTRA_SHA256}" ]; then
+            curl -fL "${EXTRA_URL}" -o extra.tar.xz
+            EXTRA_SHA256="$(sha256sum extra.tar.xz | awk '{print $1}')"
+            rm -f extra.tar.xz
+          fi
+          bash Telegram/build/flatpak/build_pages_repo.sh \
+            --output-dir pages-site \
+            --repo-slug "${GITHUB_REPOSITORY}" \
+            --pages-base "${{ steps.pages.outputs.base_url }}" \
+            --extra-url "${EXTRA_URL}" \
+            --extra-sha256 "${EXTRA_SHA256}" \
+            --extra-size "${EXTRA_SIZE}" \
+            --version "${TAG_NAME}"
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: pages-site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

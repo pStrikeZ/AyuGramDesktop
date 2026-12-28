@@ -28,7 +28,7 @@ on:
         type: string
         default: ''
       publish_flatpak_pages:
-        description: 'Update GitHub Pages Flatpak OSTree repo (gh-pages branch) for flatpak update'
+        description: 'Deploy GitHub Pages Flatpak extra-data repo (requires publish_release=true and release_draft=false)'
         type: boolean
         default: false
 
@@ -363,7 +363,30 @@ jobs:
           Telegram/build/flatpak/build_flatpak.sh "${FP_ARGS[@]}"
           FP_OUT="out/flatpak/AyuGram-${{ steps.version.outputs.full }}-linux-x86_64.flatpak"
           mv out/flatpak/AyuGram-x86_64.flatpak "${FP_OUT}"
-          ls -lh "${FP_OUT}"
+
+          BIN_PATH=""
+          for cand in \
+            out/linux-x64-native-qt6/AyuGram \
+            out/linux-x64-native-qt6/Release/AyuGram \
+            out/Release/AyuGram; do
+            if [ -x "$cand" ]; then
+              BIN_PATH="$cand"
+              break
+            fi
+          done
+          if [ -z "$BIN_PATH" ]; then
+            echo "Built AyuGram binary not found for tar.xz packaging" >&2
+            exit 1
+          fi
+          TAR_STAGE="out/flatpak/tar-stage"
+          rm -rf "${TAR_STAGE}"
+          mkdir -p "${TAR_STAGE}"
+          cp -L "${BIN_PATH}" "${TAR_STAGE}/AyuGram"
+          chmod 755 "${TAR_STAGE}/AyuGram"
+          TAR_OUT="out/flatpak/AyuGram-${{ steps.version.outputs.full }}-linux-x86_64.tar.xz"
+          tar -cJf "${TAR_OUT}" -C "${TAR_STAGE}" AyuGram
+          rm -rf "${TAR_STAGE}"
+          ls -lh "${FP_OUT}" "${TAR_OUT}"
 
       - name: Save Linux ccache
         if: always() && !cancelled() && steps.restore_ccache.outcome == 'success'
@@ -373,11 +396,13 @@ jobs:
           path: /tmp/linux-ccache
           key: linux-ccache-lto-${{ inputs.enable_lto }}-${{ github.sha }}-${{ github.run_id }}
 
-      - name: Upload Linux x64 Flatpak artifact
+      - name: Upload Linux x64 Flatpak and binary artifacts
         uses: actions/upload-artifact@v7
         with:
           name: AyuGram-${{ steps.version.outputs.full }}-linux-x86_64-flatpak
-          path: out/flatpak/AyuGram-${{ steps.version.outputs.full }}-linux-x86_64.flatpak
+          path: |
+            out/flatpak/AyuGram-${{ steps.version.outputs.full }}-linux-x86_64.flatpak
+            out/flatpak/AyuGram-${{ steps.version.outputs.full }}-linux-x86_64.tar.xz
           retention-days: 14
 
   publish-release:
@@ -385,6 +410,8 @@ jobs:
     needs: [build-windows, build-linux-flatpak]
     if: inputs.publish_release == true
     runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.create_release.outputs.tag }}
 
     steps:
       - name: Checkout repository (for version)
@@ -400,6 +427,7 @@ jobs:
           merge-multiple: true
 
       - name: Create Release
+        id: create_release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -417,104 +445,74 @@ jobs:
             "${EXTRA_ARGS[@]}" \
             --title "AyuGram Desktop ${TAG}" \
             --notes "Manual multi-target build (LTO=${{ inputs.enable_lto }})."
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 
   publish-flatpak-pages:
     name: Update GitHub Pages Flatpak Repo
-    needs: [build-linux-flatpak]
-    if: inputs.publish_flatpak_pages == true
+    needs: [publish-release]
+    if: inputs.publish_flatpak_pages == true && inputs.publish_release == true && inputs.release_draft != true
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
 
     steps:
+      - name: Checkout repository (for helper script and XDG assets)
+        uses: actions/checkout@v7
+        with:
+          submodules: false
+          fetch-depth: 1
+
       - name: Install Flatpak and OSTree tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y flatpak ostree gnupg
+          sudo apt-get install -y flatpak ostree gnupg jq
 
-      - name: Download Linux Flatpak bundle
-        uses: actions/download-artifact@v8
+      - name: Configure GitHub Pages
+        id: pages
+        uses: actions/configure-pages@v6
         with:
-          pattern: AyuGram-*-linux-x86_64-flatpak
-          path: flatpak-artifact
-          merge-multiple: true
+          enablement: true
 
-      - name: Fetch existing gh-pages OSTree repo
+      - name: Build extra-data Flatpak OSTree Pages site
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          mkdir -p pages-site/flatpak
-          if git clone --depth=1 --branch gh-pages "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" existing-pages 2>/dev/null; then
-            if [ -d existing-pages/flatpak/repo ]; then
-              cp -a existing-pages/flatpak/repo pages-site/flatpak/repo
-            fi
-          fi
-          if [ ! -f pages-site/flatpak/repo/config ]; then
-            ostree init --mode=archive-z2 --repo=pages-site/flatpak/repo
-          fi
-
-      - name: Import Flatpak bundle and update OSTree metadata
-        env:
+          RELEASE_TAG: ${{ needs.publish-release.outputs.tag }}
           FLATPAK_GPG_PRIVATE_KEY: ${{ secrets.FLATPAK_GPG_PRIVATE_KEY }}
           FLATPAK_GPG_KEY_ID: ${{ secrets.FLATPAK_GPG_KEY_ID }}
         run: |
-          BUNDLE="$(ls flatpak-artifact/*.flatpak | head -n 1)"
-          echo "Importing ${BUNDLE}"
-          GPG_ARGS=()
-          GPG_PUB_B64=""
-          if [ -n "${FLATPAK_GPG_PRIVATE_KEY}" ] && [ -n "${FLATPAK_GPG_KEY_ID}" ]; then
-            export GNUPGHOME="$(mktemp -d)"
-            chmod 700 "${GNUPGHOME}"
-            printf '%s' "${FLATPAK_GPG_PRIVATE_KEY}" | base64 -d | gpg --batch --import
-            GPG_ARGS=(--gpg-sign="${FLATPAK_GPG_KEY_ID}" --gpg-homedir="${GNUPGHOME}")
-            GPG_PUB_B64="$(gpg --export "${FLATPAK_GPG_KEY_ID}" | base64 -w 0)"
+          REL_JSON="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${RELEASE_TAG}")"
+          ASSET_JSON="$(echo "${REL_JSON}" | jq -c '.assets[] | select(.name | endswith("-linux-x86_64.tar.xz"))' | head -n 1)"
+          if [ -z "${ASSET_JSON}" ]; then
+            echo "No *-linux-x86_64.tar.xz asset found in release ${RELEASE_TAG}" >&2
+            exit 1
           fi
-
-          flatpak build-import-bundle --prune "${GPG_ARGS[@]}" pages-site/flatpak/repo "${BUNDLE}"
-          flatpak build-update-repo --prune --prune-depth=3 --generate-static-deltas "${GPG_ARGS[@]}" pages-site/flatpak/repo
-
-          OWNER="$(echo "${GITHUB_REPOSITORY}" | cut -d/ -f1 | tr '[:upper:]' '[:lower:]')"
-          REPO_NAME="$(echo "${GITHUB_REPOSITORY}" | cut -d/ -f2)"
-          PAGES_BASE="https://${OWNER}.github.io/${REPO_NAME}"
-
-          touch pages-site/.nojekyll
-          {
-            echo "[Flatpak Repo]"
-            echo "Title=AyuGram Desktop (Mod)"
-            echo "Url=${PAGES_BASE}/flatpak/repo/"
-            echo "Homepage=https://github.com/${GITHUB_REPOSITORY}"
-            echo "Comment=AyuGram Desktop custom builds"
-            if [ -n "${GPG_PUB_B64}" ]; then
-              echo "GPGKey=${GPG_PUB_B64}"
-            fi
-          } > pages-site/flatpak/ayugram.flatpakrepo
-
-          REMOTE_FLAGS="--user --if-not-exists"
-          if [ -z "${GPG_PUB_B64}" ]; then
-            REMOTE_FLAGS="${REMOTE_FLAGS} --no-gpg-verify"
+          EXTRA_URL="$(echo "${ASSET_JSON}" | jq -r '.browser_download_url')"
+          EXTRA_SIZE="$(echo "${ASSET_JSON}" | jq -r '.size')"
+          EXTRA_SHA256="$(echo "${ASSET_JSON}" | jq -r '.digest // empty' | sed 's/^sha256://')"
+          if [ -z "${EXTRA_SHA256}" ]; then
+            curl -fL "${EXTRA_URL}" -o extra.tar.xz
+            EXTRA_SHA256="$(sha256sum extra.tar.xz | awk '{print $1}')"
+            rm -f extra.tar.xz
           fi
-          printf '%s\n' \
-            '<!doctype html>' \
-            '<html lang="en">' \
-            '<head>' \
-            '  <meta charset="utf-8">' \
-            '  <title>AyuGram Desktop Flatpak Repository</title>' \
-            '</head>' \
-            '<body>' \
-            '  <h1>AyuGram Desktop Flatpak Repository</h1>' \
-            "  <p>Latest bundle: $(basename "${BUNDLE}")</p>" \
-            "  <pre>flatpak remote-add ${REMOTE_FLAGS} ayugram-mod ${PAGES_BASE}/flatpak/ayugram.flatpakrepo" \
-            'flatpak install --user ayugram-mod com.ayugram.desktop' \
-            'flatpak update --user com.ayugram.desktop</pre>' \
-            '</body>' \
-            '</html>' > pages-site/index.html
+          bash Telegram/build/flatpak/build_pages_repo.sh \
+            --output-dir pages-site \
+            --repo-slug "${GITHUB_REPOSITORY}" \
+            --pages-base "${{ steps.pages.outputs.base_url }}" \
+            --extra-url "${EXTRA_URL}" \
+            --extra-sha256 "${EXTRA_SHA256}" \
+            --extra-size "${EXTRA_SIZE}" \
+            --version "${RELEASE_TAG}"
 
-      - name: Push updated gh-pages branch
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          cd pages-site
-          git init -b gh-pages
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -m "Update Flatpak OSTree repository (${GITHUB_SHA::7})"
-          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages:gh-pages
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: pages-site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
