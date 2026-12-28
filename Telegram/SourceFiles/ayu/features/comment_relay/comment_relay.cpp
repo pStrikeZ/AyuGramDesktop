@@ -4,11 +4,13 @@
 #include "api/api_sending.h"
 #include "api/api_text_entities.h"
 #include "ayu/utils/telegram_helpers.h"
+#include "base/call_delayed.h"
 #include "core/application.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
+#include "data/data_folder.h"
 #include "data/data_histories.h"
 #include "data/data_message_reactions.h"
 #include "data/data_peer.h"
@@ -19,13 +21,17 @@
 #include "data/data_user.h"
 #include "data/data_web_page.h"
 #include "data/stickers/data_stickers.h"
+#include "dialogs/dialogs_indexed_list.h"
+#include "dialogs/dialogs_main_list.h"
 #include "history/history.h"
 #include "history/history_item_components.h"
+#include "history/view/history_view_element.h"
 #include "lang/lang_keys.h"
 #include "main/main_account.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
 #include "main/session/send_as_peers.h"
+#include "mtproto/mtp_instance.h"
 #include "storage/localimageloader.h"
 #include "storage/storage_media_prepare.h"
 #include "styles/style_boxes.h"
@@ -51,6 +57,7 @@
 #include <functional>
 #include <map>
 #include <mutex>
+#include <set>
 
 namespace CommentRelay {
 namespace {
@@ -85,6 +92,9 @@ struct State {
 	std::map<std::pair<uint64, int64>, uint64> relayedMsgs;
 	std::map<std::pair<uint64, int64>, std::vector<Data::ReactionId>> altReactions;
 	std::map<std::pair<uint64, int64>, qint64> pendingReactionUntilMs;
+	std::map<uint64, std::vector<MsgId>> aggregatedReplyLocalIds;
+	std::map<uint64, std::set<std::pair<uint64, int64>>> aggregatedReplyKeys;
+	std::map<std::pair<uint64, uint64>, qint64> lastRepliesFetchMs;
 	rpl::event_stream<> updates;
 };
 
@@ -150,6 +160,7 @@ void LoadConfigLocked(State &st, bool force) {
 	c.enabled = obj.value(u"enabled"_q).toBool(true);
 	c.rightAlignRelayed = obj.value(u"right_align_relayed"_q).toBool(true);
 	c.showAltNameInBubble = obj.value(u"show_alt_name"_q).toBool(true);
+	c.aggregateReplies = obj.value(u"aggregate_replies"_q).toBool(false);
 	for (const auto &v : obj.value(u"excluded_user_ids"_q).toArray()) {
 		const auto id = static_cast<uint64>(v.toVariant().toULongLong());
 		if (id && !c.excludedUserIds.contains(id)) {
@@ -207,6 +218,7 @@ void SaveConfigLocked(State &st) {
 	obj.insert(u"enabled"_q, st.cfg.enabled);
 	obj.insert(u"right_align_relayed"_q, st.cfg.rightAlignRelayed);
 	obj.insert(u"show_alt_name"_q, st.cfg.showAltNameInBubble);
+	obj.insert(u"aggregate_replies"_q, st.cfg.aggregateReplies);
 	QJsonArray excluded;
 	for (const auto id : st.cfg.excludedUserIds) {
 		excluded.push_back(QJsonValue::fromVariant(qulonglong(id)));
@@ -884,15 +896,27 @@ Config GetConfig() {
 	return st.cfg;
 }
 
+void ClearAggregatedRepliesForAllAccounts();
+void SyncAggregatedRepliesForAllAccounts();
+
 void SetConfig(const Config &cfg) {
 	auto &st = GetState();
+	auto wasAggregating = false;
+	auto nowAggregating = false;
 	{
 		std::lock_guard<std::mutex> lock(st.mutex);
+		wasAggregating = st.cfg.enabled && st.cfg.aggregateReplies;
 		st.cfg = cfg;
+		nowAggregating = st.cfg.enabled && st.cfg.aggregateReplies;
 		st.loaded = true;
 		SaveConfigLocked(st);
 	}
 	st.updates.fire({});
+	if (wasAggregating && !nowAggregating) {
+		ClearAggregatedRepliesForAllAccounts();
+	} else if (!wasAggregating && nowAggregating) {
+		SyncAggregatedRepliesForAllAccounts();
+	}
 }
 
 rpl::producer<> ConfigUpdates() {
@@ -2242,6 +2266,502 @@ bool TryRelayDeleteMessages(
 			senderUid);
 	}
 	return true;
+}
+
+namespace {
+
+constexpr auto kRepliesFetchCooldownMs = qint64(15'000);
+constexpr auto kRepliesFetchLimit = 50;
+
+[[nodiscard]] PeerId RepliesPeerIdFor(not_null<Main::Session*> session) {
+	constexpr auto kProductionId = peerFromUser(1271266957);
+	constexpr auto kTestId = peerFromUser(708513);
+	return session->mtp().isTestMode() ? kTestId : kProductionId;
+}
+
+[[nodiscard]] ChannelData *FindJoinedDiscussionInList(
+		not_null<Dialogs::MainList*> list,
+		PeerId savedPeerId) {
+	for (const auto &row : list->indexed()->all()) {
+		if (const auto history = row->history()) {
+			if (const auto ch = history->peer->asChannel()) {
+				if (ch->isBroadcast() && ch->amIn()) {
+					if (const auto linked = ch->discussionLink();
+						linked && linked->id == savedPeerId) {
+						return linked;
+					}
+				}
+			}
+		}
+	}
+	return nullptr;
+}
+
+[[nodiscard]] ChannelData *ResolveTargetDiscussionPeer(
+		not_null<Main::Session*> targetSession,
+		not_null<Main::Session*> altSession,
+		PeerId savedPeerId,
+		bool *requestedFullPeer) {
+	if (!peerIsChannel(savedPeerId)) {
+		return nullptr;
+	}
+	const auto savedChanId = peerToChannel(savedPeerId);
+	const auto curChan = targetSession->data().channelLoaded(savedChanId);
+	if (curChan) {
+		if (curChan->amIn()) {
+			return curChan;
+		}
+		if (const auto linked = curChan->discussionLink();
+			linked && linked->amIn()) {
+			return curChan;
+		}
+	}
+	if (const auto altChan = altSession->data().channelLoaded(savedChanId)) {
+		if (const auto altLinked = altChan->discussionLink()) {
+			if (const auto curLinked = targetSession->data().channelLoaded(
+					peerToChannel(altLinked->id));
+				curLinked && curLinked->amIn()) {
+				if (curChan) {
+					return curChan;
+				}
+				if (const auto curDisc = curLinked->discussionLink()) {
+					return curDisc;
+				}
+				targetSession->api().requestFullPeer(curLinked);
+				if (requestedFullPeer) {
+					*requestedFullPeer = true;
+				}
+				return nullptr;
+			}
+		} else if (!altChan->discussionLinkKnown()) {
+			altSession->api().requestFullPeer(altChan);
+			if (requestedFullPeer) {
+				*requestedFullPeer = true;
+			}
+		}
+	}
+	{
+		auto &st = GetState();
+		std::lock_guard<std::mutex> lock(st.mutex);
+		if (const auto it = st.origins.find(savedChanId.bare);
+			it != st.origins.end() && it->second.origChannel) {
+			if (const auto origChan = targetSession->data().channelLoaded(
+					it->second.origChannel);
+				origChan && origChan->amIn()) {
+				if (curChan) {
+					return curChan;
+				}
+				if (const auto curDisc = origChan->discussionLink()) {
+					return curDisc;
+				}
+				targetSession->api().requestFullPeer(origChan);
+				if (requestedFullPeer) {
+					*requestedFullPeer = true;
+				}
+				return nullptr;
+			}
+		}
+	}
+	if (const auto found = FindJoinedDiscussionInList(
+			targetSession->data().chatsList(),
+			savedPeerId)) {
+		return found;
+	}
+	if (const auto archive = targetSession->data().folderLoaded(Data::Folder::kId)) {
+		if (const auto found = FindJoinedDiscussionInList(
+				targetSession->data().chatsList(archive),
+				savedPeerId)) {
+			return found;
+		}
+	}
+	return nullptr;
+}
+
+[[nodiscard]] bool HasNativeReplyInHistory(
+		not_null<History*> history,
+		PeerId savedPeerId,
+		MsgId savedMsgId) {
+	for (const auto &block : history->blocks) {
+		for (const auto &view : block->messages) {
+			const auto item = view->data();
+			if (item->isLocal()) {
+				continue;
+			}
+			if (const auto fwd = item->Get<HistoryMessageForwarded>()) {
+				if (fwd->savedFromPeer
+					&& fwd->savedFromPeer->id == savedPeerId
+					&& fwd->savedFromMsgId == savedMsgId) {
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
+void InjectAggregatedReply(
+		not_null<History*> targetHistory,
+		not_null<Main::Session*> altSession,
+		not_null<ChannelData*> targetSavedPeer,
+		MsgId savedMsgId,
+		TimeId date,
+		const QString &senderName,
+		const QString &text,
+		const MTPVector<MTPMessageEntity> &entities,
+		bool hasEntities) {
+	if (!targetHistory->loadedAtBottom() || !savedMsgId) {
+		return;
+	}
+	const auto targetUid = targetHistory->session().userId().bare;
+	const auto dedupKey = std::make_pair(targetSavedPeer->id.value, savedMsgId.bare);
+	{
+		auto &st = GetState();
+		std::lock_guard<std::mutex> lock(st.mutex);
+		if (st.aggregatedReplyKeys[targetUid].contains(dedupKey)) {
+			return;
+		}
+	}
+	if (HasNativeReplyInHistory(targetHistory, targetSavedPeer->id, savedMsgId)) {
+		return;
+	}
+
+	const auto altName = altSession->user()->name();
+	const auto displayFrom = senderName.isEmpty()
+		? u"[%1]"_q.arg(altName)
+		: u"%1 [%2]"_q.arg(senderName, altName);
+	const auto body = text.isEmpty() ? u"[Media]"_q : text;
+	const auto localId = targetHistory->owner().nextLocalMessageId();
+
+	using Flag = MTPDmessage::Flag;
+	const auto flags = Flag::f_from_id
+		| Flag::f_fwd_from
+		| (hasEntities ? Flag::f_entities : Flag(0));
+	using FwdFlag = MTPDmessageFwdHeader::Flag;
+	const auto fwdFlags = FwdFlag::f_from_name
+		| FwdFlag::f_saved_from_peer
+		| FwdFlag::f_saved_from_msg_id
+		| FwdFlag::f_saved_from_name
+		| FwdFlag::f_saved_date;
+
+	const auto mtpMsg = MTP_message(
+		MTP_flags(flags),
+		MTP_int(localId.bare),
+		peerToMTP(targetHistory->peer->id),
+		MTPint(),
+		MTPstring(),
+		peerToMTP(targetHistory->peer->id),
+		MTPPeer(),
+		MTP_messageFwdHeader(
+			MTP_flags(fwdFlags),
+			MTPPeer(),
+			MTP_string(displayFrom),
+			MTP_int(date),
+			MTPint(),
+			MTPstring(),
+			peerToMTP(targetSavedPeer->id),
+			MTP_int(savedMsgId.bare),
+			MTPPeer(),
+			MTP_string(displayFrom),
+			MTP_int(date),
+			MTPstring()),
+		MTPlong(),
+		MTPlong(),
+		MTPPeer(),
+		MTPMessageReplyHeader(),
+		MTP_int(date),
+		MTP_string(body),
+		MTPMessageMedia(),
+		MTPReplyMarkup(),
+		entities,
+		MTPint(),
+		MTPint(),
+		MTPMessageReplies(),
+		MTPint(),
+		MTPstring(),
+		MTPlong(),
+		MTPMessageReactions(),
+		MTPVector<MTPRestrictionReason>(),
+		MTPint(),
+		MTPint(),
+		MTPlong(),
+		MTPFactCheck(),
+		MTPint(),
+		MTPlong(),
+		MTPSuggestedPost(),
+		MTPint(),
+		MTPstring(),
+		MTPRichMessage());
+
+	targetHistory->addNewMessage(
+		localId,
+		mtpMsg,
+		MessageFlag::Local,
+		NewMessageType::Unread);
+
+	auto &st = GetState();
+	std::lock_guard<std::mutex> lock(st.mutex);
+	st.aggregatedReplyLocalIds[targetUid].push_back(localId);
+	st.aggregatedReplyKeys[targetUid].insert(dedupKey);
+}
+
+void SyncAggregatedReplies(not_null<History*> targetHistory, bool force) {
+	const auto cfg = GetConfig();
+	if (!cfg.enabled || !cfg.aggregateReplies) {
+		return;
+	}
+	if (!targetHistory->peer->isRepliesChat() || !targetHistory->loadedAtBottom()) {
+		return;
+	}
+	const auto targetSession = &targetHistory->session();
+	const auto targetUid = targetSession->userId().bare;
+	const auto nowMs = QDateTime::currentMSecsSinceEpoch();
+
+	for (const auto &[index, account] : Core::App().domain().accounts()) {
+		const auto altSession = account->maybeSession();
+		if (!altSession || altSession == targetSession) {
+			continue;
+		}
+		const auto altUid = altSession->userId().bare;
+		{
+			auto &st = GetState();
+			std::lock_guard<std::mutex> lock(st.mutex);
+			const auto pairKey = std::make_pair(targetUid, altUid);
+			if (!force) {
+				const auto it = st.lastRepliesFetchMs.find(pairKey);
+				if (it != st.lastRepliesFetchMs.end()
+					&& (nowMs - it->second) < kRepliesFetchCooldownMs) {
+					continue;
+				}
+			}
+			st.lastRepliesFetchMs[pairKey] = nowMs;
+		}
+		const auto altRepliesPeer = altSession->data().peer(
+			RepliesPeerIdFor(altSession));
+		altSession->api().request(MTPmessages_GetHistory(
+			altRepliesPeer->input(),
+			MTP_int(0),
+			MTP_int(0),
+			MTP_int(0),
+			MTP_int(kRepliesFetchLimit),
+			MTP_int(0),
+			MTP_int(0),
+			MTP_long(0)
+		)).done(crl::guard(altSession, [=](const MTPmessages_Messages &result) {
+			const auto liveTarget = getSession(static_cast<ID>(targetUid));
+			if (!liveTarget) {
+				return;
+			}
+			const auto latestCfg = GetConfig();
+			if (!latestCfg.enabled || !latestCfg.aggregateReplies) {
+				return;
+			}
+			const auto liveHistory = liveTarget->data().historyLoaded(
+				RepliesPeerIdFor(liveTarget));
+			if (!liveHistory || !liveHistory->loadedAtBottom()) {
+				return;
+			}
+			auto requestedFull = false;
+			const auto processList = [&](
+					const QVector<MTPMessage> &messages,
+					const MTPVector<MTPChat> &chats,
+					const MTPVector<MTPUser> &users) {
+				altSession->data().processUsers(users);
+				altSession->data().processChats(chats);
+				for (auto i = messages.size(); i > 0; --i) {
+					const auto &raw = messages[i - 1];
+					if (raw.type() != mtpc_message) {
+						continue;
+					}
+					const auto &d = raw.c_message();
+					const auto fwd = d.vfwd_from();
+					if (!fwd) {
+						continue;
+					}
+					const auto &fd = fwd->data();
+					const auto savedPeerMtp = fd.vsaved_from_peer();
+					const auto savedMsgIdMtp = fd.vsaved_from_msg_id();
+					if (!savedPeerMtp || !savedMsgIdMtp) {
+						continue;
+					}
+					const auto savedPeerId = peerFromMTP(*savedPeerMtp);
+					const auto savedMsgId = MsgId(savedMsgIdMtp->v);
+					const auto targetSavedPeer = ResolveTargetDiscussionPeer(
+						liveTarget,
+						altSession,
+						savedPeerId,
+						&requestedFull);
+					if (!targetSavedPeer) {
+						continue;
+					}
+					auto senderName = QString();
+					if (const auto fromMtp = fd.vfrom_id()) {
+						if (const auto p = altSession->data().peerLoaded(
+								peerFromMTP(*fromMtp))) {
+							senderName = p->name();
+						}
+					}
+					if (senderName.isEmpty()) {
+						if (const auto nameMtp = fd.vfrom_name()) {
+							senderName = qs(*nameMtp);
+						}
+					}
+					const auto entitiesPtr = d.ventities();
+					InjectAggregatedReply(
+						liveHistory,
+						altSession,
+						targetSavedPeer,
+						savedMsgId,
+						d.vdate().v,
+						senderName,
+						qs(d.vmessage()),
+						entitiesPtr ? *entitiesPtr : MTPVector<MTPMessageEntity>(),
+						entitiesPtr != nullptr);
+				}
+			};
+			result.match([&](const MTPDmessages_messages &data) {
+				processList(
+					data.vmessages().v,
+					data.vchats(),
+					data.vusers());
+			}, [&](const MTPDmessages_messagesSlice &data) {
+				processList(
+					data.vmessages().v,
+					data.vchats(),
+					data.vusers());
+			}, [&](const MTPDmessages_channelMessages &data) {
+				processList(
+					data.vmessages().v,
+					data.vchats(),
+					data.vusers());
+			}, [](const MTPDmessages_messagesNotModified &) {
+			});
+			if (requestedFull) {
+				base::call_delayed(1500, liveTarget, [=] {
+					if (const auto h = liveTarget->data().historyLoaded(
+							RepliesPeerIdFor(liveTarget))) {
+						SyncAggregatedReplies(h, true);
+					}
+				});
+			}
+		})).send();
+	}
+}
+
+} // namespace
+
+void ClearAggregatedRepliesForAllAccounts() {
+	std::map<uint64, std::vector<MsgId>> toDelete;
+	{
+		auto &st = GetState();
+		std::lock_guard<std::mutex> lock(st.mutex);
+		toDelete = std::move(st.aggregatedReplyLocalIds);
+		st.aggregatedReplyLocalIds.clear();
+		st.aggregatedReplyKeys.clear();
+		st.lastRepliesFetchMs.clear();
+	}
+	for (const auto &[uid, ids] : toDelete) {
+		const auto session = getSession(static_cast<ID>(uid));
+		if (!session) {
+			continue;
+		}
+		const auto repliesPeerId = RepliesPeerIdFor(session);
+		for (const auto localId : ids) {
+			if (const auto item = session->data().message(repliesPeerId, localId)) {
+				item->destroy();
+			}
+		}
+	}
+}
+
+void SyncAggregatedRepliesForAllAccounts() {
+	for (const auto &[index, account] : Core::App().domain().accounts()) {
+		if (const auto session = account->maybeSession()) {
+			if (const auto history = session->data().historyLoaded(
+					RepliesPeerIdFor(session))) {
+				if (history->loadedAtBottom()) {
+					SyncAggregatedReplies(history, true);
+				}
+			}
+		}
+	}
+}
+
+void OnRepliesChatOpened(not_null<History*> history) {
+	SyncAggregatedReplies(history, false);
+}
+
+void OnRepliesMessageAdded(
+		not_null<History*> history,
+		not_null<HistoryItem*> item,
+		NewMessageType type) {
+	if (item->isLocal() || !history->peer->isRepliesChat()) {
+		return;
+	}
+	const auto cfg = GetConfig();
+	if (!cfg.enabled || !cfg.aggregateReplies) {
+		return;
+	}
+	if (history->loadedAtBottom()) {
+		SyncAggregatedReplies(history, false);
+	}
+	if (type != NewMessageType::Unread) {
+		return;
+	}
+	const auto fwd = item->Get<HistoryMessageForwarded>();
+	if (!fwd || !fwd->savedFromPeer || !fwd->savedFromMsgId) {
+		return;
+	}
+	const auto altSession = &history->session();
+	const auto savedPeerId = fwd->savedFromPeer->id;
+	const auto savedMsgId = fwd->savedFromMsgId;
+	const auto senderName = fwd->originalSender
+		? fwd->originalSender->name()
+		: (fwd->originalHiddenSenderInfo
+			? fwd->originalHiddenSenderInfo->name
+			: QString());
+	const auto text = item->originalText();
+	for (const auto &[index, account] : Core::App().domain().accounts()) {
+		const auto targetSession = account->maybeSession();
+		if (!targetSession || targetSession == altSession) {
+			continue;
+		}
+		const auto targetHistory = targetSession->data().historyLoaded(
+			RepliesPeerIdFor(targetSession));
+		if (!targetHistory || !targetHistory->loadedAtBottom()) {
+			continue;
+		}
+		auto requestedFull = false;
+		const auto targetSavedPeer = ResolveTargetDiscussionPeer(
+			targetSession,
+			altSession,
+			savedPeerId,
+			&requestedFull);
+		if (!targetSavedPeer) {
+			if (requestedFull) {
+				base::call_delayed(1500, targetSession, [=] {
+					if (const auto h = targetSession->data().historyLoaded(
+							RepliesPeerIdFor(targetSession))) {
+						SyncAggregatedReplies(h, true);
+					}
+				});
+			}
+			continue;
+		}
+		const auto mtpEntities = Api::EntitiesToMTP(
+			targetSession,
+			text.entities,
+			Api::ConvertOption::SkipLocal);
+		InjectAggregatedReply(
+			targetHistory,
+			altSession,
+			targetSavedPeer,
+			savedMsgId,
+			item->date(),
+			senderName,
+			text.text,
+			mtpEntities,
+			!mtpEntities.v.isEmpty());
+	}
 }
 
 QString ReadSimpleLogs(int limit) {

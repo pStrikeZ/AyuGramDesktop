@@ -10073,6 +10073,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_CommentRelaySkipAdmin" = "Skip Managed Groups";
 "ayu_CommentRelayRightAlign" = "Right-Align Relayed Messages";
 "ayu_CommentRelayShowAltName" = "Show Sender Name in Bubble";
+"ayu_CommentRelayAggregateReplies" = "Aggregate Replies from All Accounts";
 "ayu_CommentRelayCurrentAccount" = "Current Account";
 "ayu_CommentRelayExcludedAccounts" = "Excluded Accounts";
 "ayu_CommentRelayExcludedNone" = "None";

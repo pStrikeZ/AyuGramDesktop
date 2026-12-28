@@ -156,6 +156,7 @@ void AyuLanguage::applyBuiltinTranslations() {
 	apply("ayu_CommentRelaySkipAdmin", "群主 / 管理员群自动避让", "群主 / 管理員群自動避讓");
 	apply("ayu_CommentRelayRightAlign", "代发消息统一靠右", "代發訊息統一靠右");
 	apply("ayu_CommentRelayShowAltName", "靠右消息顶部显示发件名", "靠右訊息頂部顯示發件名");
+	apply("ayu_CommentRelayAggregateReplies", "聚合所有账号的 Replies（当前账号已加入频道）", "聚合所有帳號的 Replies（目前帳號已加入頻道）");
 	apply("ayu_CommentRelayCurrentAccount", "当前账号", "目前帳號");
 	apply("ayu_CommentRelayExcludedAccounts", "排除的账号", "排除的帳號");
 	apply("ayu_CommentRelayExcludedNone", "无", "無");

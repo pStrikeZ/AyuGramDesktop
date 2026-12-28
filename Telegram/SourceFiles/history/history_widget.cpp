@@ -4023,6 +4023,9 @@ void HistoryWidget::setHistory(History *history) {
 		if (_history) {
 			setupPreview();
 			trackThreadFieldVisibility();
+			if (_history->peer->isRepliesChat()) {
+				CommentRelay::OnRepliesChatOpened(_history);
+			}
 		} else {
 			_previewDrawPreview = nullptr;
 			_preview = nullptr;

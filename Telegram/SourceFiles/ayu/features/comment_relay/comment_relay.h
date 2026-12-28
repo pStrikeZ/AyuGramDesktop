@@ -17,6 +17,7 @@ class DocumentData;
 class History;
 class PeerData;
 class PhotoData;
+enum class NewMessageType;
 enum class SendMediaType;
 struct SendingAlbum;
 
@@ -49,6 +50,7 @@ struct Config {
 	bool enabled = true;
 	bool rightAlignRelayed = true;
 	bool showAltNameInBubble = true;
+	bool aggregateReplies = false;
 	QVector<uint64> excludedUserIds;
 	std::map<std::pair<uint64, uint64>, uint64> chatAccount;
 	QVector<uint64> excludeGroups;
@@ -173,6 +175,13 @@ void NotifyAltOutboxRead(not_null<History*> altHistory);
 	not_null<History*> history,
 	const QVector<MTPint> &ids,
 	QVector<MTPint> &remainingIds);
+
+// Multi-account Replies aggregation.
+void OnRepliesChatOpened(not_null<History*> history);
+void OnRepliesMessageAdded(
+	not_null<History*> history,
+	not_null<HistoryItem*> item,
+	NewMessageType type);
 
 // Simplified log viewer (last `limit` lines, no message text or usernames).
 [[nodiscard]] QString ReadSimpleLogs(int limit = 30);

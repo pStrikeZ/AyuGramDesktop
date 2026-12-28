@@ -708,7 +708,11 @@ not_null<HistoryItem*> History::addNewMessage(
 	if (newMessage && item->isHistoryEntry()) {
 		applyMessageChanges(item, message);
 	}
-	return addNewItem(item, newMessage);
+	const auto added = addNewItem(item, newMessage);
+	if (peer->isRepliesChat() && !added->isLocal()) {
+		CommentRelay::OnRepliesMessageAdded(this, added, type);
+	}
+	return added;
 }
 
 not_null<HistoryItem*> History::insertItem(

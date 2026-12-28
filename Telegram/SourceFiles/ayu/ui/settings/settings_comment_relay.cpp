@@ -158,6 +158,11 @@ void BuildContent(SectionBuilder &builder) {
 			showNameBtn->setDisabled(!enabled);
 		}, showNameBtn->lifetime());
 	}
+	addToggle(
+		u"ayu/relay_aggregate_replies"_q,
+		tr::ayu_CommentRelayAggregateReplies(),
+		curCfg.aggregateReplies,
+		[](CommentRelay::Config &c, bool v) { c.aggregateReplies = v; });
 
 	builder.addSkip();
 	builder.addDivider();
