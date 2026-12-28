@@ -114,6 +114,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/features/github_updater/github_updater.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "base/platform/base_platform_haptic.h"
 
@@ -553,6 +554,12 @@ Widget::Widget(
 			checker.isLatest(),
 			checker.failed(),
 			checker.ready()
+		) | rpl::on_next([=] {
+			checkUpdateStatus();
+		}, lifetime());
+	} else if (AyuGithubUpdater::IsEnabled()) {
+		rpl::single(rpl::empty) | rpl::then(
+			AyuGithubUpdater::Manager::Instance().updates()
 		) | rpl::on_next([=] {
 			checkUpdateStatus();
 		}, lifetime());
@@ -2667,14 +2674,20 @@ QPixmap Widget::grabForFolderSlideAnimation() {
 }
 
 void Widget::checkUpdateStatus() {
-	Expects(!Core::UpdaterDisabled());
-
 	if (_layout == Layout::Child) {
 		return;
 	}
 
+	const auto useGithub = AyuGithubUpdater::IsEnabled();
+	if (Core::UpdaterDisabled() && !useGithub) {
+		return;
+	}
+
 	using Checker = Core::UpdateChecker;
-	if (Checker().state() == Checker::State::Ready) {
+	const auto ready = useGithub
+		? AyuGithubUpdater::Manager::Instance().isBannerVisible()
+		: (Checker().state() == Checker::State::Ready);
+	if (ready) {
 		if (_updateTelegram) {
 			return;
 		}
@@ -2686,7 +2699,11 @@ void Widget::checkUpdateStatus() {
 			st::dialogsInstallUpdateOver,
 			true);
 		_updateTelegram->show();
-		_updateTelegram->setClickedCallback([] {
+		_updateTelegram->setClickedCallback([useGithub] {
+			if (useGithub) {
+				AyuGithubUpdater::Manager::Instance().applyReadyUpdate();
+				return;
+			}
 			Core::checkReadyUpdate();
 			Core::Restart();
 		});

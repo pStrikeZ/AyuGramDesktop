@@ -1153,11 +1153,7 @@ void SubscribeToUpdateChecker(
 }
 
 [[nodiscard]] bool UseGithubUpdater() {
-#if defined OS_WIN_STORE || defined OS_MAC_STORE
-	return false;
-#else // OS_WIN_STORE || OS_MAC_STORE
-	return Core::UpdaterDisabled();
-#endif // OS_WIN_STORE || OS_MAC_STORE
+	return AyuGithubUpdater::IsEnabled();
 }
 
 void BindGithubUpdaterUi(
@@ -1181,6 +1177,12 @@ void BindGithubUpdaterUi(
 			texts->fire(tr::lng_settings_latest_installed(tr::now));
 			downloading->fire(false);
 			update->hide();
+			break;
+		case State::Ready:
+			options->setAttribute(Qt::WA_TransparentForMouseEvents, false);
+			texts->fire(tr::lng_settings_update_ready(tr::now));
+			downloading->fire(false);
+			update->show();
 			break;
 		case State::Available:
 			options->setAttribute(Qt::WA_TransparentForMouseEvents, false);
@@ -1364,7 +1366,7 @@ void BuildUpdateSection(SectionBuilder &builder, bool atTop) {
 			BindGithubUpdaterUi(options, texts, downloading, update, version);
 
 			update->setClickedCallback([] {
-				AyuGithubUpdater::Manager::Instance().showUpdateDialog();
+				AyuGithubUpdater::Manager::Instance().applyReadyUpdate();
 			});
 		} else {
 			toggle->toggledValue(
@@ -1673,7 +1675,7 @@ void SetupUpdate(not_null<Ui::VerticalLayout*> container) {
 			AyuGithubUpdater::Manager::Instance().check(true);
 		});
 		update->addClickHandler([] {
-			AyuGithubUpdater::Manager::Instance().showUpdateDialog();
+			AyuGithubUpdater::Manager::Instance().applyReadyUpdate();
 		});
 		return;
 	}

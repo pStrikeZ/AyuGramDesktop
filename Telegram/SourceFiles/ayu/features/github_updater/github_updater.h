@@ -34,6 +34,7 @@ enum class State {
 	UpToDate,
 	Available,
 	Downloading,
+	Ready,
 	Applying,
 	Failed,
 };
@@ -58,11 +59,13 @@ public:
 	void check(bool manual);
 	void startDownload();
 	void cancelDownload();
+	void applyReadyUpdate();
 	void showUpdateDialog();
 
 	[[nodiscard]] Status status() const;
 	[[nodiscard]] rpl::producer<> updates() const;
 	[[nodiscard]] bool canInPlaceUpdate() const;
+	[[nodiscard]] bool isBannerVisible() const;
 	[[nodiscard]] qint64 buildCommitTime() const;
 
 private:
@@ -86,13 +89,12 @@ private:
 	std::unique_ptr<QCryptographicHash> _downloadHash;
 	QString _downloadPath;
 	Status _status;
-	bool _dialogShownForTag = false;
-	QString _promptedTag;
 	rpl::event_stream<> _updates;
 	rpl::lifetime _lifetime;
 
 };
 
+[[nodiscard]] bool IsEnabled();
 void Init();
 
 } // namespace AyuGithubUpdater

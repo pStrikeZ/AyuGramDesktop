@@ -3397,6 +3397,15 @@ endif()
 if (AYU_BUILD_COMMIT_TIME STREQUAL "0")
     string(TIMESTAMP AYU_BUILD_COMMIT_TIME "%s" UTC)
 endif()
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/gen")
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/gen/ayu_build_commit_time.h.tmp"
+    "#pragma once\n#define AYU_BUILD_COMMIT_TIME ${AYU_BUILD_COMMIT_TIME}ULL\n")
+execute_process(
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "${CMAKE_CURRENT_BINARY_DIR}/gen/ayu_build_commit_time.h.tmp"
+        "${CMAKE_CURRENT_BINARY_DIR}/gen/ayu_build_commit_time.h"
+)
+target_include_directories(Telegram PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen")
 
 target_compile_definitions(Telegram
 PRIVATE
@@ -3404,7 +3413,6 @@ PRIVATE
     TDESKTOP_API_HASH=${TDESKTOP_API_HASH}
     G_LOG_DOMAIN="Telegram"
     U_STATIC_IMPLEMENTATION=1 # AyuGram: do not use __declspec(dllimport) when including icu headers
-    AYU_BUILD_COMMIT_TIME=${AYU_BUILD_COMMIT_TIME}ULL
 )
 
 get_property(is_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)

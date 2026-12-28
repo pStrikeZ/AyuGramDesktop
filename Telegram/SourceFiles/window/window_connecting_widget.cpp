@@ -25,6 +25,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtGui/QWindow>
 
+// AyuGram includes
+#include "ayu/features/github_updater/github_updater.h"
+
+
 namespace Window {
 namespace {
 
@@ -251,6 +255,12 @@ ConnectionState::ConnectionState(
 		) | rpl::on_next([=] {
 			refreshState();
 		}, _lifetime);
+	} else if (AyuGithubUpdater::IsEnabled()) {
+		rpl::single(rpl::empty) | rpl::then(
+			AyuGithubUpdater::Manager::Instance().updates()
+		) | rpl::on_next([=] {
+			refreshState();
+		}, _lifetime);
 	}
 
 	rpl::combine(
@@ -321,7 +331,9 @@ void ConnectionState::refreshState() {
 			&& _parent->window()->windowHandle()->isExposed();
 		const auto under = _widget && _widget->isOver();
 		const auto ready = !Core::UpdaterDisabled()
-			&& (Checker().state() == Checker::State::Ready);
+			? (Checker().state() == Checker::State::Ready)
+			: (AyuGithubUpdater::IsEnabled()
+				&& AyuGithubUpdater::Manager::Instance().isBannerVisible());
 		const auto state = _account->mtp().dcstate();
 		const auto proxy = Core::App().settings().proxy().isEnabled();
 		if (state == MTP::ConnectingState

@@ -6,6 +6,7 @@
 #include "core/core_settings.h"
 #include "core/file_utilities.h"
 #include "core/local_url_handlers.h"
+#include "core/update_checker.h"
 #include "core/version.h"
 #include "lang/lang_keys.h"
 #include "mtproto/mtproto_proxy_data.h"
@@ -14,7 +15,6 @@
 #include "styles/style_settings.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/format_values.h"
-#include "ui/toast/toast.h"
 #include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
@@ -40,6 +40,8 @@
 #ifdef Q_OS_WIN
 #include <windows.h>
 #endif // Q_OS_WIN
+
+#include "ayu_build_commit_time.h"
 
 #ifndef AYU_BUILD_COMMIT_TIME
 #define AYU_BUILD_COMMIT_TIME 0ULL
@@ -322,67 +324,6 @@ bool MoveFileWin(
 }
 #endif // Q_OS_WIN
 
-void ShowProgressDialog() {
-	if (!Core::IsAppLaunched()) {
-		return;
-	}
-	const auto window = Core::App().activePrimaryWindow();
-	if (!window) {
-		return;
-	}
-	window->show(Box([](not_null<Ui::GenericBox*> box) {
-		box->setTitle(tr::ayu_ModUpdaterDownloadingTitle());
-		box->setWidth(st::boxWidth);
-
-		const auto statusLabel = box->addRow(
-			object_ptr<Ui::FlatLabel>(
-				box,
-				tr::ayu_ModUpdaterPreparing(),
-				st::boxLabel));
-
-		const auto refresh = [=] {
-			const auto st = Manager::Instance().status();
-			switch (st.state) {
-			case State::Downloading: {
-				const auto progressText = (st.total > 0)
-					? tr::ayu_ModUpdaterDownloadingProgress(
-						tr::now,
-						lt_ready,
-						Ui::FormatDownloadText(st.received, st.total))
-					: tr::ayu_ModUpdaterDownloadingSimple(
-						tr::now,
-						lt_ready,
-						Ui::FormatSizeText(st.received));
-				statusLabel->setText(progressText);
-				break;
-			}
-			case State::Applying:
-				statusLabel->setText(tr::ayu_ModUpdaterApplying(tr::now));
-				break;
-			case State::Failed:
-				statusLabel->setText(
-					tr::ayu_ModUpdaterFailed(
-						tr::now,
-						lt_error,
-						st.error));
-				break;
-			default:
-				break;
-			}
-		};
-
-		refresh();
-		Manager::Instance().updates() | rpl::on_next([=] {
-			refresh();
-		}, box->lifetime());
-
-		box->addButton(tr::lng_cancel(), [=] {
-			Manager::Instance().cancelDownload();
-			box->closeBox();
-		});
-	}));
-}
-
 } // namespace
 
 Manager &Manager::Instance() {
@@ -483,6 +424,17 @@ bool Manager::canInPlaceUpdate() const {
 #endif // Q_OS_WIN
 }
 
+bool Manager::isBannerVisible() const {
+	if (_status.state == State::Ready) {
+		return true;
+	}
+	if (_status.state == State::Available && !canInPlaceUpdate()) {
+		const auto ignored = AyuModSettings::GithubUpdateIgnoredTag();
+		return _status.release.tag.isEmpty() || _status.release.tag != ignored;
+	}
+	return false;
+}
+
 Status Manager::status() const {
 	return _status;
 }
@@ -521,10 +473,8 @@ void Manager::clearDownloadReply() {
 
 void Manager::check(bool manual) {
 	if (_status.state == State::Downloading
-		|| _status.state == State::Applying) {
-		if (manual) {
-			ShowProgressDialog();
-		}
+		|| _status.state == State::Applying
+		|| _status.state == State::Ready) {
 		return;
 	}
 	if (!_manager) {
@@ -582,10 +532,6 @@ void Manager::handleCheckReply(bool manual) {
 			? tr::ayu_ModUpdaterNoRelease(tr::now)
 			: reply->errorString();
 		setStatus({ .state = State::Failed, .error = err });
-		if (manual) {
-			Ui::Toast::Show(
-				tr::ayu_ModUpdaterFailed(tr::now, lt_error, err));
-		}
 		return;
 	}
 
@@ -599,10 +545,6 @@ void Manager::handleCheckReply(bool manual) {
 	if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
 		const auto err = u"Invalid GitHub API response."_q;
 		setStatus({ .state = State::Failed, .error = err });
-		if (manual) {
-			Ui::Toast::Show(
-				tr::ayu_ModUpdaterFailed(tr::now, lt_error, err));
-		}
 		return;
 	}
 
@@ -647,26 +589,37 @@ void Manager::handleCheckReply(bool manual) {
 		&& (localTime == 0 || info.publishedAt > localTime + kTimestampToleranceSec);
 	if (!isNewer) {
 		setStatus({ .state = State::UpToDate, .release = std::move(info) });
-		if (manual) {
-			Ui::Toast::Show(tr::ayu_ModUpdaterUpToDate(tr::now));
-		}
 		return;
 	}
 
 	setStatus({ .state = State::Available, .release = info });
 
-	if (!manual) {
-		if (!info.tag.isEmpty()
-			&& info.tag == AyuModSettings::GithubUpdateIgnoredTag()) {
-			return;
-		}
-		if (_dialogShownForTag && _promptedTag == info.tag) {
-			return;
+	if (!manual
+		&& !info.tag.isEmpty()
+		&& info.tag == AyuModSettings::GithubUpdateIgnoredTag()) {
+		return;
+	}
+	if (canInPlaceUpdate()
+		&& !info.assetUrl.isEmpty()
+		&& info.assetName.endsWith(u".zip"_q, Qt::CaseInsensitive)) {
+		startDownload();
+	}
+}
+
+void Manager::applyReadyUpdate() {
+	if (_status.state == State::Ready) {
+		applyWindowsUpdate(_downloadPath);
+		return;
+	}
+	if (_status.state == State::Available) {
+		if (canInPlaceUpdate()
+			&& !_status.release.assetUrl.isEmpty()
+			&& _status.release.assetName.endsWith(u".zip"_q, Qt::CaseInsensitive)) {
+			startDownload();
+		} else {
+			showUpdateDialog();
 		}
 	}
-	_dialogShownForTag = true;
-	_promptedTag = info.tag;
-	showUpdateDialog();
 }
 
 void Manager::showUpdateDialog() {
@@ -754,6 +707,7 @@ void Manager::showUpdateDialog() {
 		if (!info.tag.isEmpty()) {
 			box->addLeftButton(tr::ayu_ModUpdaterIgnore(), [=] {
 				AyuModSettings::SetGithubUpdateIgnoredTag(info.tag);
+				_updates.fire({});
 				box->closeBox();
 			});
 		}
@@ -787,7 +741,6 @@ void Manager::startDownload() {
 			.release = info,
 			.error = u"Failed to create update directory."_q,
 		});
-		ShowProgressDialog();
 		return;
 	}
 
@@ -800,7 +753,6 @@ void Manager::startDownload() {
 			.release = info,
 			.error = u"Failed to open download file."_q,
 		});
-		ShowProgressDialog();
 		return;
 	}
 	_downloadHash = std::make_unique<QCryptographicHash>(
@@ -812,7 +764,6 @@ void Manager::startDownload() {
 		.received = 0,
 		.total = info.assetSize,
 	});
-	ShowProgressDialog();
 
 	auto request = QNetworkRequest(QUrl(info.assetUrl));
 	request.setAttribute(
@@ -938,7 +889,12 @@ void Manager::handleDownloadFinished() {
 		return;
 	}
 
-	applyWindowsUpdate(_downloadPath);
+	setStatus({
+		.state = State::Ready,
+		.release = info,
+		.received = downloadedSize,
+		.total = downloadedSize,
+	});
 }
 
 void Manager::applyWindowsUpdate(const QString &zipPath) {
@@ -1043,8 +999,18 @@ void Manager::applyWindowsUpdate(const QString &zipPath) {
 #endif // Q_OS_WIN
 }
 
+bool IsEnabled() {
+#if defined OS_WIN_STORE || defined OS_MAC_STORE
+	return false;
+#else // OS_WIN_STORE || OS_MAC_STORE
+	return Core::UpdaterDisabled();
+#endif // OS_WIN_STORE || OS_MAC_STORE
+}
+
 void Init() {
-	Manager::Instance().start();
+	if (IsEnabled()) {
+		Manager::Instance().start();
+	}
 }
 
 } // namespace AyuGithubUpdater
