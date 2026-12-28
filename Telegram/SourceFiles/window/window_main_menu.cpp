@@ -830,6 +830,36 @@ void MainMenu::setupMenu() {
 				ghost.setSendReadMessages(prev);
 			});
 		}
+
+		if (settings.showSReadToggleInDrawer()) {
+			const auto callback = [=](Fn<void()> &&close) {
+				auto &ghost = AyuSettings::ghost(&controller->session());
+				const auto prev = ghost.sendReadMessages();
+				ghost.setSendReadMessages(true);
+
+				auto chats = controller->session().data().chatsList();
+				MarkAsReadChatList(chats);
+
+				// slight delay for forums to send packets
+				dispatchToMainThread(crl::guard(controller, [=] {
+					AyuSettings::ghost(
+						&controller->session()
+					).setSendReadMessages(prev);
+				}), 200);
+				close();
+			};
+
+			addAction(
+				tr::ayu_SReadMessages(),
+				{ &st::ayuSReadMenuIcon }
+			)->setClickedCallback([=] {
+				controller->show(Ui::MakeConfirmBox({
+					.text = tr::ayu_ReadConfirmationBoxQuestion(),
+					.confirmed = callback,
+					.confirmText = tr::ayu_ReadConfirmationBoxActionText(),
+				}));
+			});
+		}
 	} else {
 		addAction(
 			tr::lng_profile_add_contact(),

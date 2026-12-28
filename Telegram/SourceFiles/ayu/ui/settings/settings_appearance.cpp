@@ -345,6 +345,13 @@ void BuildDrawerElements(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 		.icon = { &st::ayuLReadMenuIcon },
 	});
 	ayu.addSettingToggle({
+		.id = u"ayu/showSReadToggleInDrawer"_q,
+		.title = tr::ayu_SReadMessages(),
+		.getter = &AyuSettings::showSReadToggleInDrawer,
+		.setter = &AyuSettings::setShowSReadToggleInDrawer,
+		.icon = { &st::ayuSReadMenuIcon },
+	});
+	ayu.addSettingToggle({
 		.id = u"ayu/showNightModeToggleInDrawer"_q,
 		.title = tr::lng_menu_night_mode(),
 		.getter = &AyuSettings::showNightModeToggleInDrawer,
