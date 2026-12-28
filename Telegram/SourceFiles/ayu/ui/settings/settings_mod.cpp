@@ -446,6 +446,152 @@ void BuildCustomFontsContent(SectionBuilder &builder) {
 	builder.addSkip();
 }
 
+void BuildFixEmbedPlusContent(SectionBuilder &builder) {
+	builder.addSkip();
+	const auto controller = builder.controller();
+	const auto showTextInputBox = [=](
+			rpl::producer<QString> title,
+			rpl::producer<QString> placeholder,
+			const QString &initial,
+			Fn<void(QString)> onSave) {
+		controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+			box->setTitle(title);
+			const auto field = box->addRow(
+				object_ptr<Ui::InputField>(
+					box,
+					st::defaultInputField,
+					placeholder,
+					initial));
+			box->setFocusCallback([=] {
+				field->setFocusFast();
+			});
+			const auto save = [=] {
+				onSave(field->getLastText());
+				box->closeBox();
+			};
+			field->submits() | rpl::on_next(save, field->lifetime());
+			box->addButton(tr::lng_settings_save(), save);
+			box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
+		}));
+	};
+
+	builder.addButton({
+		.id = u"ayu/mod_twitter_fixupx_iv"_q,
+		.title = tr::ayu_ModTwitterFixupxIv(),
+		.st = &st::settingsButtonNoIcon,
+		.toggled = rpl::single(
+			rpl::empty
+		) | rpl::then(
+			AyuModSettings::FxEmbedSettingsChanges()
+		) | rpl::map([] {
+			return AyuModSettings::TwitterFixupxIv();
+		}),
+		.onClick = [] {
+			AyuModSettings::SetTwitterFixupxIv(
+				!AyuModSettings::TwitterFixupxIv());
+		},
+	});
+	builder.addButton({
+		.id = u"ayu/mod_fxembed_twitter_domain"_q,
+		.title = tr::ayu_ModFxEmbedTwitterDomain(),
+		.st = &st::settingsButtonNoIcon,
+		.label = rpl::single(
+			rpl::empty
+		) | rpl::then(
+			AyuModSettings::FxEmbedSettingsChanges()
+		) | rpl::map([] {
+			return AyuModSettings::FxEmbedTwitterDomain();
+		}),
+		.onClick = [=] {
+			showTextInputBox(
+				tr::ayu_ModFxEmbedTwitterDomain(),
+				tr::ayu_ModFxEmbedDomainPlaceholder(),
+				AyuModSettings::FxEmbedTwitterDomain(),
+				[](QString val) {
+					AyuModSettings::SetFxEmbedTwitterDomain(val);
+				});
+		},
+	});
+	builder.addButton({
+		.id = u"ayu/mod_fxembed_bluesky_iv"_q,
+		.title = tr::ayu_ModFxEmbedBlueskyIv(),
+		.st = &st::settingsButtonNoIcon,
+		.toggled = rpl::single(
+			rpl::empty
+		) | rpl::then(
+			AyuModSettings::FxEmbedSettingsChanges()
+		) | rpl::map([] {
+			return AyuModSettings::FxEmbedBlueskyIv();
+		}),
+		.onClick = [] {
+			AyuModSettings::SetFxEmbedBlueskyIv(
+				!AyuModSettings::FxEmbedBlueskyIv());
+		},
+	});
+	builder.addButton({
+		.id = u"ayu/mod_fxembed_bluesky_domain"_q,
+		.title = tr::ayu_ModFxEmbedBlueskyDomain(),
+		.st = &st::settingsButtonNoIcon,
+		.label = rpl::single(
+			rpl::empty
+		) | rpl::then(
+			AyuModSettings::FxEmbedSettingsChanges()
+		) | rpl::map([] {
+			return AyuModSettings::FxEmbedBlueskyDomain();
+		}),
+		.onClick = [=] {
+			showTextInputBox(
+				tr::ayu_ModFxEmbedBlueskyDomain(),
+				tr::ayu_ModFxEmbedDomainPlaceholder(),
+				AyuModSettings::FxEmbedBlueskyDomain(),
+				[](QString val) {
+					AyuModSettings::SetFxEmbedBlueskyDomain(val);
+				});
+		},
+	});
+	builder.addButton({
+		.id = u"ayu/mod_fxembed_translate_lang"_q,
+		.title = tr::ayu_ModFxEmbedTranslateLang(),
+		.st = &st::settingsButtonNoIcon,
+		.label = rpl::single(
+			rpl::empty
+		) | rpl::then(
+			AyuModSettings::FxEmbedSettingsChanges()
+		) | rpl::map([] {
+			const auto lang = AyuModSettings::FxEmbedTranslateLang();
+			return lang.isEmpty()
+				? tr::ayu_ModFxEmbedTranslateOff(tr::now)
+				: lang;
+		}),
+		.onClick = [=] {
+			showTextInputBox(
+				tr::ayu_ModFxEmbedTranslateLang(),
+				tr::ayu_ModFxEmbedTranslatePlaceholder(),
+				AyuModSettings::FxEmbedTranslateLang(),
+				[](QString val) {
+					AyuModSettings::SetFxEmbedTranslateLang(val);
+				});
+		},
+	});
+	builder.addButton({
+		.id = u"ayu/mod_fxembed_resolve_tco"_q,
+		.title = tr::ayu_ModFxEmbedResolveTco(),
+		.st = &st::settingsButtonNoIcon,
+		.toggled = rpl::single(
+			rpl::empty
+		) | rpl::then(
+			AyuModSettings::FxEmbedSettingsChanges()
+		) | rpl::map([] {
+			return AyuModSettings::FxEmbedResolveTco();
+		}),
+		.onClick = [] {
+			AyuModSettings::SetFxEmbedResolveTco(
+				!AyuModSettings::FxEmbedResolveTco());
+		},
+	});
+	builder.addSkip();
+}
+
 void BuildContent(SectionBuilder &builder) {
 	builder.addSkip();
 	builder.addSectionButton({
@@ -463,21 +609,10 @@ void BuildContent(SectionBuilder &builder) {
 		.targetSection = AyuCustomFonts::Id(),
 		.icon = { &st::menuIconFont },
 	});
-
-	builder.addSkip();
-	builder.addDivider();
-	builder.addSkip();
-
-	builder.addSubsectionTitle(tr::ayu_CommentRelaySwitches());
-	builder.addButton({
-		.id = u"ayu/mod_twitter_fixupx_iv"_q,
-		.title = tr::ayu_ModTwitterFixupxIv(),
-		.st = &st::settingsButtonNoIcon,
-		.toggled = rpl::single(AyuModSettings::TwitterFixupxIv()),
-		.onClick = [] {
-			AyuModSettings::SetTwitterFixupxIv(
-				!AyuModSettings::TwitterFixupxIv());
-		},
+	builder.addSectionButton({
+		.title = tr::ayu_ModFixEmbedPlus(),
+		.targetSection = AyuFixEmbedPlus::Id(),
+		.icon = { &st::menuIconLink },
 	});
 	builder.addSkip();
 }
@@ -498,6 +633,15 @@ const auto kCustomFontsMeta = BuildHelper({
 	.icon = &st::menuIconFont,
 }, [](SectionBuilder &builder) {
 	BuildCustomFontsContent(builder);
+});
+
+const auto kFixEmbedPlusMeta = BuildHelper({
+	.id = AyuFixEmbedPlus::Id(),
+	.parentId = AyuMod::Id(),
+	.title = &tr::ayu_ModFixEmbedPlus,
+	.icon = &st::menuIconLink,
+}, [](SectionBuilder &builder) {
+	BuildFixEmbedPlusContent(builder);
 });
 
 } // namespace
@@ -542,6 +686,27 @@ void AyuCustomFonts::setupContent() {
 
 Type AyuCustomFontsId() {
 	return AyuCustomFonts::Id();
+}
+
+rpl::producer<QString> AyuFixEmbedPlus::title() {
+	return tr::ayu_ModFixEmbedPlus();
+}
+
+AyuFixEmbedPlus::AyuFixEmbedPlus(
+	QWidget *parent,
+	not_null<Window::SessionController*> controller)
+: Section(parent, controller) {
+	setupContent();
+}
+
+void AyuFixEmbedPlus::setupContent() {
+	const auto content = Ui::CreateChild<Ui::VerticalLayout>(this);
+	build(content, kFixEmbedPlusMeta.build);
+	Ui::ResizeFitChild(this, content);
+}
+
+Type AyuFixEmbedPlusId() {
+	return AyuFixEmbedPlus::Id();
 }
 
 } // namespace Settings

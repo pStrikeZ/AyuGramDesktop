@@ -1,5 +1,6 @@
 #include "ayu/features/scheduled_read/scheduled_read.h"
 
+#include "apiwrap.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "base/timer.h"
@@ -7,9 +8,14 @@
 #include "data/data_chat_filters.h"
 #include "data/data_folder.h"
 #include "data/data_session.h"
+#include "dialogs/dialogs_indexed_list.h"
+#include "dialogs/dialogs_main_list.h"
+#include "history/history.h"
+#include "history/history_unread_things.h"
 #include "main/main_account.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
+#include "mtproto/mtp_instance.h"
 #include "ui/toast/toast.h"
 
 #include <QDateTime>
@@ -32,15 +38,19 @@ namespace {
 
 constexpr auto kTickIntervalMs = crl::time(15 * 1000);
 constexpr auto kStartupDelayMs = qint64(6000);
+constexpr auto kArchiveWaitTimeoutMs = qint64(60 * 1000);
+constexpr auto kMaxWeakNetRetries = 2;
 
 struct State {
 	std::mutex mutex;
 	std::map<uint64, std::vector<Rule>> byUser;
 	bool loaded = false;
-	std::map<uint64, qint64> sessionSeenMs;
+	std::map<uint64, qint64> sessionConnectedMs;
 	QSet<QString> startupFired;
 	std::map<QString, qint64> intervalLastFiredMs;
 	std::map<QString, QString> weeklyLastMinute;
+	std::map<QString, qint64> pendingSinceMs;
+	std::map<QString, int> followUpRetries;
 	std::unique_ptr<base::Timer> timer;
 	rpl::event_stream<> updates;
 };
@@ -182,6 +192,72 @@ bool IsGhostSuppressed(uint64 userId) {
 	return ghost.isGhostModeActive() || !ghost.sendReadMessages();
 }
 
+bool HasUnreadInList(not_null<Dialogs::MainList*> list) {
+	for (const auto &row : list->indexed()->all()) {
+		if (const auto history = row->history()) {
+			if (history->chatListBadgesState().unread
+				|| history->unreadMentions().has()
+				|| history->unreadReactions().has()) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+bool HasUnreadForRule(not_null<Main::Session*> session, const Rule &rule) {
+	if (rule.scope == ScopeType::All) {
+		if (HasUnreadInList(session->data().chatsList())) {
+			return true;
+		}
+	} else {
+		auto &filters = session->data().chatsFilters();
+		for (const auto fid : rule.folderIds) {
+			if (fid > 0 && HasUnreadInList(filters.chatsList(FilterId(fid)))) {
+				return true;
+			}
+		}
+	}
+	if (rule.includeArchived) {
+		if (const auto archive = session->data().folderLoaded(Data::Folder::kId)) {
+			if (HasUnreadInList(session->data().chatsList(archive))) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+bool IsRuleReady(
+		not_null<Main::Session*> session,
+		const Rule &rule,
+		qint64 pendingElapsedMs) {
+	if (session->mtp().dcstate() != MTP::ConnectedState) {
+		return false;
+	}
+	auto &data = session->data();
+	const auto mainList = data.chatsList();
+	if (!data.chatsListLoaded() && mainList->indexed()->empty()) {
+		session->api().requestDialogs();
+		return false;
+	}
+	if (rule.scope == ScopeType::Folders && !data.chatsFilters().loaded()) {
+		return false;
+	}
+	if (rule.includeArchived) {
+		if (const auto archive = data.folderLoaded(Data::Folder::kId)) {
+			const auto archiveList = data.chatsList(archive);
+			if (!data.chatsListLoaded(archive)
+				&& archiveList->indexed()->empty()
+				&& pendingElapsedMs < kArchiveWaitTimeoutMs) {
+				session->api().requestDialogs(archive);
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
 void Tick() {
 	const auto nowDt = QDateTime::currentDateTime();
 	const auto nowMs = nowDt.toMSecsSinceEpoch();
@@ -189,7 +265,13 @@ void Tick() {
 	const auto hhmm = nowDt.toString(u"HH:mm"_q);
 	const auto minuteKey = nowDt.toString(u"yyyy-MM-dd HH:mm"_q);
 
-	std::vector<std::pair<not_null<Main::Session*>, Rule>> toRun;
+	struct ScheduledRun {
+		not_null<Main::Session*> session;
+		Rule rule;
+		QString key;
+		bool isFollowUp = false;
+	};
+	std::vector<ScheduledRun> toRun;
 	{
 		auto &st = GetState();
 		std::lock_guard<std::mutex> lock(st.mutex);
@@ -200,8 +282,14 @@ void Tick() {
 				continue;
 			}
 			const auto uid = session->userId().bare;
-			if (!st.sessionSeenMs.contains(uid)) {
-				st.sessionSeenMs[uid] = nowMs;
+			const auto connected =
+				(session->mtp().dcstate() == MTP::ConnectedState);
+			if (connected) {
+				if (!st.sessionConnectedMs.contains(uid)) {
+					st.sessionConnectedMs[uid] = nowMs;
+				}
+			} else {
+				st.sessionConnectedMs.erase(uid);
 			}
 			const auto it = st.byUser.find(uid);
 			if (it == st.byUser.end()) {
@@ -212,20 +300,21 @@ void Tick() {
 					continue;
 				}
 				const auto rk = u"%1:%2"_q.arg(uid).arg(rule.id);
+				auto due = false;
 				if (rule.trigger == TriggerType::OnStartup) {
 					if (!st.startupFired.contains(rk)
-						&& (nowMs - st.sessionSeenMs[uid]) >= kStartupDelayMs) {
-						st.startupFired.insert(rk);
-						toRun.emplace_back(session, rule);
+						&& connected
+						&& (nowMs - st.sessionConnectedMs[uid]) >= kStartupDelayMs) {
+						due = true;
 					}
 				} else if (rule.trigger == TriggerType::Interval) {
 					if (!st.intervalLastFiredMs.contains(rk)) {
 						st.intervalLastFiredMs[rk] = nowMs;
 					} else {
-						const auto periodMs = qint64(std::max(1, rule.intervalMinutes)) * 60'000;
+						const auto periodMs =
+							qint64(std::max(1, rule.intervalMinutes)) * 60'000;
 						if ((nowMs - st.intervalLastFiredMs[rk]) >= periodMs) {
-							st.intervalLastFiredMs[rk] = nowMs;
-							toRun.emplace_back(session, rule);
+							due = true;
 						}
 					}
 				} else if (rule.trigger == TriggerType::Weekly) {
@@ -233,15 +322,58 @@ void Tick() {
 						&& rule.times.contains(hhmm)
 						&& st.weeklyLastMinute[rk] != minuteKey) {
 						st.weeklyLastMinute[rk] = minuteKey;
-						toRun.emplace_back(session, rule);
+						due = true;
 					}
+				}
+
+				if (due && !st.pendingSinceMs.contains(rk)) {
+					st.pendingSinceMs[rk] = nowMs;
+				}
+
+				if (const auto pit = st.pendingSinceMs.find(rk);
+					pit != st.pendingSinceMs.end()) {
+					if (IsRuleReady(session, rule, nowMs - pit->second)) {
+						st.pendingSinceMs.erase(pit);
+						if (rule.trigger == TriggerType::OnStartup) {
+							st.startupFired.insert(rk);
+						} else if (rule.trigger == TriggerType::Interval) {
+							st.intervalLastFiredMs[rk] = nowMs;
+						}
+						toRun.push_back({ session, rule, rk, false });
+					}
+					continue;
+				}
+
+				if (const auto rit = st.followUpRetries.find(rk);
+					rit != st.followUpRetries.end()
+					&& connected
+					&& IsRuleReady(session, rule, kArchiveWaitTimeoutMs)) {
+					toRun.push_back({ session, rule, rk, true });
 				}
 			}
 		}
 	}
 
-	for (const auto &[session, rule] : toRun) {
-		RunRule(session, rule, false);
+	for (const auto &item : toRun) {
+		const auto ran = RunRule(item.session, item.rule, false);
+		auto &st = GetState();
+		std::lock_guard<std::mutex> lock(st.mutex);
+		if (!ran) {
+			st.followUpRetries.erase(item.key);
+			continue;
+		}
+		if (HasUnreadForRule(item.session, item.rule)) {
+			const auto nextRetry = item.isFollowUp
+				? (st.followUpRetries[item.key] + 1)
+				: 1;
+			if (nextRetry <= kMaxWeakNetRetries) {
+				st.followUpRetries[item.key] = nextRetry;
+			} else {
+				st.followUpRetries.erase(item.key);
+			}
+		} else {
+			st.followUpRetries.erase(item.key);
+		}
 	}
 }
 

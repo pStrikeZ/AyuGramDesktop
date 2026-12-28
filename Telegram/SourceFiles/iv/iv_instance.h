@@ -66,12 +66,14 @@ public:
 		not_null<Window::SessionController*> controller,
 		QString uri,
 		QVariant context = {},
-		ShownCallback shown = {});
+		ShownCallback shown = {},
+		Fn<void()> onFail = nullptr);
 	void openWithIvPreferred(
 		not_null<Main::Session*> session,
 		QString uri,
 		QVariant context = {},
-		ShownCallback shown = {});
+		ShownCallback shown = {},
+		Fn<void()> onFail = nullptr);
 
 	void showTonSite(
 		const QString &uri,

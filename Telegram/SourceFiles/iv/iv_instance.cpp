@@ -1110,21 +1110,24 @@ void Instance::openWithIvPreferred(
 		not_null<Window::SessionController*> controller,
 		QString uri,
 		QVariant context,
-		ShownCallback shown) {
+		ShownCallback shown,
+		Fn<void()> onFail) {
 	auto my = context.value<ClickHandlerContext>();
 	my.sessionWindow = controller;
 	openWithIvPreferred(
 		&controller->session(),
 		uri,
 		QVariant::fromValue(my),
-		std::move(shown));
+		std::move(shown),
+		std::move(onFail));
 }
 
 void Instance::openWithIvPreferred(
 		not_null<Main::Session*> session,
 		QString uri,
 		QVariant context,
-		ShownCallback shown) {
+		ShownCallback shown,
+		Fn<void()> onFail) {
 	const auto openExternal = [=] {
 		auto my = context.value<ClickHandlerContext>();
 		my.ignoreIv = true;
@@ -1133,6 +1136,13 @@ void Instance::openWithIvPreferred(
 			HiddenUrlClickHandler::Open(uri, updated);
 		} else {
 			UrlClickHandler::Open(uri, updated);
+		}
+	};
+	const auto handleFail = [=] {
+		if (onFail) {
+			onFail();
+		} else {
+			openExternal();
 		}
 	};
 	const auto parts = uri.split('#');
@@ -1157,11 +1167,13 @@ void Instance::openWithIvPreferred(
 					true,
 					std::move(shown));
 			}
-		} else {
+			return;
+		} else if (!onFail) {
 			openExternal();
+			return;
 		}
-		return;
-	} else if (_ivRequestSession == session.get() && _ivRequestUri == uri) {
+	}
+	if (_ivRequestSession == session.get() && _ivRequestUri == uri) {
 		return;
 	}
 	cancelIvRequest();
@@ -1169,8 +1181,8 @@ void Instance::openWithIvPreferred(
 		Expects(_ivRequestSession == session);
 
 		cancelIvRequest();
-		_ivCache[session][url] = page;
 		if (page && page->iv) {
+			_ivCache[session][url] = page;
 			this->showOpenedPage(
 				session,
 				page->iv.get(),
@@ -1178,7 +1190,12 @@ void Instance::openWithIvPreferred(
 				false,
 				shown);
 		} else {
-			openExternal();
+			if (!onFail && page) {
+				_ivCache[session][url] = page;
+			} else {
+				_ivCache[session].erase(url);
+			}
+			handleFail();
 		}
 	};
 	_ivRequestSession = session;

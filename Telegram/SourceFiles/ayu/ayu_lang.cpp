@@ -194,7 +194,23 @@ void AyuLanguage::applyBuiltinTranslations() {
 	apply("ayu_EnableUnreadIndicators", "开启未读角标", "開啟未讀角標");
 	apply("ayu_DisableUnreadIndicators", "关闭未读角标", "關閉未讀角標");
 	apply("ayu_CategoryMod", "pStrikeZ Mod", "pStrikeZ Mod");
-	apply("ayu_ModTwitterFixupxIv", "X / Twitter 链接走 fixupx 即时预览", "X / Twitter 連結走 fixupx 即時預覽");
+	apply("ayu_ModFixEmbedPlus", "FixEmbed Plus", "FixEmbed Plus");
+	apply("ayu_ModTwitterFixupxIv", "X / Twitter / Bluesky 走 FxEmbed 即时预览", "X / Twitter / Bluesky 走 FxEmbed 即時預覽");
+	apply("ayu_ModFxEmbedTwitterDomain", "X / Twitter 实例域名（i. 格式）", "X / Twitter 實例網域（i. 格式）");
+	apply("ayu_ModFxEmbedBlueskyIv", "启用 Bluesky 即时预览", "啟用 Bluesky 即時預覽");
+	apply("ayu_ModFxEmbedBlueskyDomain", "Bluesky 实例域名（i. 格式）", "Bluesky 實例網域（i. 格式）");
+	apply("ayu_ModFxEmbedTranslateLang", "翻译目标语言", "翻譯目標語言");
+	apply("ayu_ModFxEmbedTranslateOff", "关闭", "關閉");
+	apply("ayu_ModFxEmbedTranslatePlaceholder", "2 位语言码（如 zh、en、ja，留空关闭）", "2 位語言碼（如 zh、en、ja，留空關閉）");
+	apply("ayu_ModFxEmbedResolveTco", "还原 t.co 短链", "還原 t.co 短鏈");
+	apply("ayu_ModFxEmbedDomainPlaceholder", "例如 i.fixupx.com（留空恢复默认）", "例如 i.fixupx.com（留空恢復預設）");
+	apply("ayu_ModFxEmbedResolvingTco", "正在解析 t.co 短链...", "正在解析 t.co 短鏈...");
+	apply("ayu_ModFxEmbedIvFailTitle", "即时预览加载失败", "即時預覽載入失敗");
+	apply("ayu_ModFxEmbedIvFailText",
+		"无法通过 FxEmbed 即时预览加载此链接（可能受弱网或实例异常影响）。\n为避免污染源站时间线，不会自动跳转到浏览器。\n\n{link}",
+		"無法透過 FxEmbed 即時預覽載入此連結（可能受弱網或實例異常影響）。\n為避免污染源站時間線，不會自動跳轉到瀏覽器。\n\n{link}");
+	apply("ayu_ModFxEmbedIvRetry", "重试", "重試");
+	apply("ayu_ModFxEmbedIvOpenOrigin", "打开源站", "開啟源站");
 	apply("ayu_ModCustomFontFiles", "自定义字体文件", "自訂字體檔案");
 	apply("ayu_ModCustomFontFilesAbout",
 		"按顺序加载并依次回退：第一个字体作为主界面字体，缺字自动回退到后续字体。修改后需重启生效。",

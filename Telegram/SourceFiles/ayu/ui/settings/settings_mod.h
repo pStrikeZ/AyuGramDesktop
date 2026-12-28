@@ -34,4 +34,19 @@ private:
 
 [[nodiscard]] Type AyuCustomFontsId();
 
+class AyuFixEmbedPlus : public Section<AyuFixEmbedPlus> {
+public:
+	AyuFixEmbedPlus(
+		QWidget *parent,
+		not_null<Window::SessionController*> controller);
+
+	[[nodiscard]] rpl::producer<QString> title() override;
+
+private:
+	void setupContent();
+
+};
+
+[[nodiscard]] Type AyuFixEmbedPlusId();
+
 } // namespace Settings

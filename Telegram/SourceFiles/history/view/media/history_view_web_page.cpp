@@ -172,18 +172,18 @@ constexpr auto kLogEntryPreviewLines = 2;
 
 [[nodiscard]] bool HasFixupxIv(not_null<WebPageData*> webpage) {
 	return !webpage->iv
-		&& !AyuUrlHandlers::RewriteTwitterToFixupx(webpage->url).isEmpty();
+		&& AyuUrlHandlers::ShouldOpenWithFxEmbedIv(webpage->url);
 }
 
 [[nodiscard]] ClickHandlerPtr FixupxIvClickHandler(
 		not_null<WebPageData*> webpage) {
-	const auto fixupx = AyuUrlHandlers::RewriteTwitterToFixupx(webpage->url);
+	const auto url = webpage->url;
 	return std::make_shared<LambdaClickHandler>([=](ClickContext context) {
 		const auto my = context.other.value<ClickHandlerContext>();
 		if (const auto controller = my.sessionWindow.get()) {
-			Core::App().iv().openWithIvPreferred(
+			AyuUrlHandlers::TryOpenFxEmbedIv(
 				controller,
-				fixupx,
+				url,
 				context.other,
 				VisitIvShownCallback(context.other));
 		}

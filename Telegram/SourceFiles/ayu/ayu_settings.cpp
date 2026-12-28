@@ -68,6 +68,12 @@ std::set<uint64> gUnreadIndicatorsDisabled;
 std::set<uint64> gArchiveUnreadIndicatorsDisabled;
 rpl::event_stream<> gArchiveUnreadIndicatorsUpdates;
 bool gTwitterFixupxIv = true;
+QString gFxEmbedTwitterDomain = u"i.fixupx.com"_q;
+bool gFxEmbedBlueskyIv = true;
+QString gFxEmbedBlueskyDomain = u"i.fxbsky.app"_q;
+QString gFxEmbedTranslateLang;
+bool gFxEmbedResolveTco = true;
+rpl::event_stream<> gFxEmbedSettingsUpdates;
 std::vector<QString> gCustomFontFiles;
 rpl::event_stream<> gCustomFontFilesUpdates;
 base::flat_map<QString, QString> gCustomFontFamilyCache;
@@ -1401,6 +1407,11 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"unreadIndicatorsDisabled", gUnreadIndicatorsDisabled},
 		{"archiveUnreadIndicatorsDisabled", gArchiveUnreadIndicatorsDisabled},
 		{"twitterFixupxIv", gTwitterFixupxIv},
+		{"fxEmbedTwitterDomain", gFxEmbedTwitterDomain},
+		{"fxEmbedBlueskyIv", gFxEmbedBlueskyIv},
+		{"fxEmbedBlueskyDomain", gFxEmbedBlueskyDomain},
+		{"fxEmbedTranslateLang", gFxEmbedTranslateLang},
+		{"fxEmbedResolveTco", gFxEmbedResolveTco},
 		{"customFontFiles", gCustomFontFiles},
 		{"customFontFileWeights", gCustomFontFileWeights},
 		{"messageShotSettings", s._messageShotSettings}
@@ -1523,6 +1534,11 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	gUnreadIndicatorsDisabled = ValueOr(j, "unreadIndicatorsDisabled", std::set<uint64>{});
 	gArchiveUnreadIndicatorsDisabled = ValueOr(j, "archiveUnreadIndicatorsDisabled", std::set<uint64>{});
 	gTwitterFixupxIv = ValueOr(j, "twitterFixupxIv", true);
+	gFxEmbedTwitterDomain = ValueOr(j, "fxEmbedTwitterDomain", u"i.fixupx.com"_q);
+	gFxEmbedBlueskyIv = ValueOr(j, "fxEmbedBlueskyIv", true);
+	gFxEmbedBlueskyDomain = ValueOr(j, "fxEmbedBlueskyDomain", u"i.fxbsky.app"_q);
+	gFxEmbedTranslateLang = ValueOr(j, "fxEmbedTranslateLang", QString());
+	gFxEmbedResolveTco = ValueOr(j, "fxEmbedResolveTco", true);
 	gCustomFontFiles = ValueOr(j, "customFontFiles", std::vector<QString>{});
 	gCustomFontFileWeights = ValueOr(
 		j,
@@ -1572,6 +1588,40 @@ rpl::producer<> ArchiveUpdates() {
 
 namespace AyuModSettings {
 
+namespace {
+
+QString NormalizeFxEmbedDomain(const QString &raw, const QString &fallback) {
+	auto cleaned = raw.trimmed().toLower();
+	if (cleaned.isEmpty()) {
+		return fallback;
+	}
+	if (cleaned.startsWith(u"https://"_q)) {
+		cleaned = cleaned.mid(8);
+	} else if (cleaned.startsWith(u"http://"_q)) {
+		cleaned = cleaned.mid(7);
+	}
+	const auto slash = cleaned.indexOf(u'/');
+	if (slash >= 0) {
+		cleaned = cleaned.left(slash);
+	}
+	while (cleaned.endsWith(u'.')) {
+		cleaned.chop(1);
+	}
+	return cleaned.isEmpty() ? fallback : cleaned;
+}
+
+QString NormalizeTranslateLang(const QString &raw) {
+	auto cleaned = raw.trimmed().toLower();
+	if (cleaned.size() != 2
+		|| !cleaned[0].isLetter()
+		|| !cleaned[1].isLetter()) {
+		return QString();
+	}
+	return cleaned;
+}
+
+} // namespace
+
 bool TwitterFixupxIv() {
 	return gTwitterFixupxIv;
 }
@@ -1582,6 +1632,79 @@ void SetTwitterFixupxIv(bool enabled) {
 	}
 	gTwitterFixupxIv = enabled;
 	AyuSettings::save();
+	gFxEmbedSettingsUpdates.fire({});
+}
+
+QString FxEmbedTwitterDomain() {
+	return NormalizeFxEmbedDomain(gFxEmbedTwitterDomain, u"i.fixupx.com"_q);
+}
+
+void SetFxEmbedTwitterDomain(const QString &domain) {
+	const auto normalized = NormalizeFxEmbedDomain(domain, u"i.fixupx.com"_q);
+	if (gFxEmbedTwitterDomain == normalized) {
+		return;
+	}
+	gFxEmbedTwitterDomain = normalized;
+	AyuSettings::save();
+	gFxEmbedSettingsUpdates.fire({});
+}
+
+bool FxEmbedBlueskyIv() {
+	return gFxEmbedBlueskyIv;
+}
+
+void SetFxEmbedBlueskyIv(bool enabled) {
+	if (gFxEmbedBlueskyIv == enabled) {
+		return;
+	}
+	gFxEmbedBlueskyIv = enabled;
+	AyuSettings::save();
+	gFxEmbedSettingsUpdates.fire({});
+}
+
+QString FxEmbedBlueskyDomain() {
+	return NormalizeFxEmbedDomain(gFxEmbedBlueskyDomain, u"i.fxbsky.app"_q);
+}
+
+void SetFxEmbedBlueskyDomain(const QString &domain) {
+	const auto normalized = NormalizeFxEmbedDomain(domain, u"i.fxbsky.app"_q);
+	if (gFxEmbedBlueskyDomain == normalized) {
+		return;
+	}
+	gFxEmbedBlueskyDomain = normalized;
+	AyuSettings::save();
+	gFxEmbedSettingsUpdates.fire({});
+}
+
+QString FxEmbedTranslateLang() {
+	return NormalizeTranslateLang(gFxEmbedTranslateLang);
+}
+
+void SetFxEmbedTranslateLang(const QString &lang) {
+	const auto normalized = NormalizeTranslateLang(lang);
+	if (gFxEmbedTranslateLang == normalized) {
+		return;
+	}
+	gFxEmbedTranslateLang = normalized;
+	AyuSettings::save();
+	gFxEmbedSettingsUpdates.fire({});
+}
+
+bool FxEmbedResolveTco() {
+	return gFxEmbedResolveTco;
+}
+
+void SetFxEmbedResolveTco(bool enabled) {
+	if (gFxEmbedResolveTco == enabled) {
+		return;
+	}
+	gFxEmbedResolveTco = enabled;
+	AyuSettings::save();
+	gFxEmbedSettingsUpdates.fire({});
+}
+
+rpl::producer<> FxEmbedSettingsChanges() {
+	return gFxEmbedSettingsUpdates.events();
 }
 
 std::vector<QString> CustomFontFiles() {

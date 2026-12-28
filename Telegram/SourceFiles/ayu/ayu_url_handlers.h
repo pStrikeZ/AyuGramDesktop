@@ -7,6 +7,7 @@
 #pragma once
 
 #include "base/qthelp_regex.h"
+#include "iv/iv_instance.h"
 #include "window/window_session_controller.h"
 
 #include <QtCore/QUrl>
@@ -42,6 +43,13 @@ bool HandleAyuSettings(
 
 [[nodiscard]] bool TryHandleSpotify(const QString &url);
 [[nodiscard]] QString RewriteTwitterToFixupx(const QString &url);
+[[nodiscard]] bool IsTcoShortUrl(const QString &url);
+[[nodiscard]] bool ShouldOpenWithFxEmbedIv(const QString &url);
+bool TryOpenFxEmbedIv(
+	not_null<Window::SessionController*> controller,
+	const QString &url,
+	const QVariant &context,
+	Iv::Instance::ShownCallback shown = {});
 
 [[nodiscard]] bool IsWebUrl(const QUrl &url);
 [[nodiscard]] bool IsUnsafeExternalUrl(const QString &url);

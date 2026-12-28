@@ -3185,11 +3185,9 @@ if (WIN32)
         target_link_options(Telegram PRIVATE /SUBSYSTEM:WINDOWS,6.01)
     endif()
 
-    # Qt 6 Network's static ARM64 package uses the Windows DNS client API but
+    # Qt 6 Network's static Windows package uses the Windows DNS client API but
     # does not propagate dnsapi.lib through its imported target.
-    if (build_winarm)
-        target_link_libraries(Telegram PRIVATE dnsapi)
-    endif()
+    target_link_libraries(Telegram PRIVATE dnsapi)
 
     target_link_options(Telegram PRIVATE /PDBPAGESIZE:8192)
 elseif (APPLE)

@@ -11,6 +11,23 @@ namespace AyuModSettings {
 [[nodiscard]] bool TwitterFixupxIv();
 void SetTwitterFixupxIv(bool enabled);
 
+[[nodiscard]] QString FxEmbedTwitterDomain();
+void SetFxEmbedTwitterDomain(const QString &domain);
+
+[[nodiscard]] bool FxEmbedBlueskyIv();
+void SetFxEmbedBlueskyIv(bool enabled);
+
+[[nodiscard]] QString FxEmbedBlueskyDomain();
+void SetFxEmbedBlueskyDomain(const QString &domain);
+
+[[nodiscard]] QString FxEmbedTranslateLang();
+void SetFxEmbedTranslateLang(const QString &lang);
+
+[[nodiscard]] bool FxEmbedResolveTco();
+void SetFxEmbedResolveTco(bool enabled);
+
+[[nodiscard]] rpl::producer<> FxEmbedSettingsChanges();
+
 [[nodiscard]] std::vector<QString> CustomFontFiles();
 void SetCustomFontFiles(std::vector<QString> files);
 [[nodiscard]] rpl::producer<> CustomFontFilesChanges();
