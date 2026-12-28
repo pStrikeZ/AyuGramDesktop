@@ -12,20 +12,25 @@ A personal fork of [AyuGram Desktop](https://github.com/AyuGram/AyuGramDesktop) 
   - Decentralized multi-account relay across all supergroups (including channel comment sections) and signed broadcast channels — no fixed main/alt binding required, with an `Excluded Accounts` picker to opt out specific logged-in accounts.
   - Relays text, media, stickers, GIFs, voice/video notes, albums, edits, deletes, reactions (with optimistic sender-account avatars), bot inline callback buttons (such as anonymous-admin `Prove Identity`), sender-account read receipts (`✓✓` and `Seen by` participants), and typing suppression.
   - Unified persistent Send-As switcher merges all eligible logged-in accounts (preserving individual avatars/names for multiple anonymous admins and filtering alt channels by real server-side Premium), shows `Join Group` / `Apply to Join Group` with confirmation dialogs for joinable unjoined accounts (hiding non-joinable accounts in private groups), opens directly from the bottom join button when no account has joined, and adapts the compose placeholder (`Relay a message...` / `Relay anonymously...`).
-  - Configurable `Right-Align Relayed Messages` toggle and a linked `Show Sender Name in Bubble` toggle.
+  - Configurable `Right-Align Relayed Messages` toggle, a linked `Show Sender Name in Bubble` toggle, and an `Aggregate Replies Across Accounts (Joined Channels)` toggle that merges replies from other accounts' `Replies` chats for channels joined by the current account.
 - **Scheduled Read** (`AyuGram Preferences -> pStrikeZ Mod -> Scheduled Read`)
   - Per-account multi-rule automatic mark-as-read scheduler supporting fixed intervals, weekly schedules with multiple `HH:mm` timestamps per day, and on-startup triggers.
-  - Configurable scope (all chats or selected folders, optional archived chats), automatically skips when Ghost Mode is active, and houses the manual `Read on Server` action.
-- **X / Twitter FixupX Instant View** (`AyuGram Preferences -> pStrikeZ Mod`)
-  - Opens `x.com` / `twitter.com` links via `i.fixupx.com` Instant View with an explicit Instant View button on link previews, automatic `getWebPagePreview` crawl wakeup & retry, and a loading toast.
-- **Custom Font Files with Ordered Fallback & VF Weight Control** (`AyuGram Preferences -> pStrikeZ Mod -> Custom Font Files`)
-  - Loads local `.ttf` / `.otf` / `.ttc` / `.otc` font files directly into Qt's font database (with non-native system fonts browser and multi-line path paste, bypassing Windows registry/codepage lookup issues), uses the first font as the primary UI font with subsequent fonts as ordered glyph fallbacks, and exposes explicit `Regular` / `Bold` weight (`wght` variable axis) overrides for Variable Fonts.
+  - Configurable scope (all chats or selected folders, optional archived chats), automatically skips when Ghost Mode is active, and handles weak networks cleanly (tracks actual MTP connection time, waits for dialogs/folders/archive readiness, and retries if unread badges remain).
+- **FixEmbed Plus** (`AyuGram Preferences -> pStrikeZ Mod -> FixEmbed Plus`)
+  - Opens X / Twitter and Bluesky links via FxEmbed Instant View with customizable `i.` instance domains (defaults: `i.fixupx.com` / `i.fxbsky.app`), optional 2-letter translation target language suffix, automatic `t.co` short-link resolution, and an explicit Instant View button on link previews.
+  - On Instant View or `t.co` resolution failure, prompts with `Retry` / `Open Source` instead of auto-opening the browser, avoiding timeline pollution.
+- **Compose Bar Layout** (`AyuGram Preferences -> pStrikeZ Mod -> Compose Bar Layout`)
+  - Drag-to-reorder compose bar buttons across Left, Right, and Hidden zones (Attach, Send As, Emoji/Stickers/GIF, Send, Voice/Round Video, Bot Commands, Scheduled, Silent, Auto-Delete, Send Gift), with an optional `Hide Send Button When Input Is Empty` toggle and one-click reset.
+- **Collapsed Chat Top Bar Menu** (`AyuGram Preferences -> pStrikeZ Mod`)
+  - Optional toggle to collapse all chat top bar action buttons into the three-dot menu, organized into semantic submenus (Navigation & Info, Manage & Tools, Create & Posts, Cleanup & Actions).
+- **Custom Font Files with Ordered Fallback, Roles & VF Weight Control** (`AyuGram Preferences -> pStrikeZ Mod -> Custom Font Files`)
+  - Loads local `.ttf` / `.otf` / `.ttc` / `.otc` font files directly into Qt's font database (with non-native system fonts browser and multi-line path paste, bypassing Windows registry/codepage lookup issues), uses the first font as the primary UI font with subsequent fonts as ordered glyph fallbacks, and supports per-file `Regular` / `Bold` roles (`Both`, `Regular Only`, `Bold Only`), per-file `Synthetic Bold`, and explicit Variable Font `wght` axis overrides.
 - **Per-Account & Archived Chats Unread Indicators Toggle**
   - Right-click any logged-in account or the main-menu `Archived Chats` button to independently hide/show unread badges and counters.
 - **Shared Regex Filter Admin Bypass**
   - Option in Filters (`Ignore Shared Filters (Can Delete)`) to skip shared regex rules in chats where you have delete-message permissions without affecting blocked-user hiding or per-dialog rules.
 - **Cleaner Main Drawer**
-  - Moved `Money` and `News` into Settings (without `NEW` badges) and moved `Read on Server` into Scheduled Read.
+  - Moved `Money` and `News` into Settings (without `NEW` badges).
 
 > Looking for an Android adaption of these mods? Check out [Cherrygram (pStrikeZ Mod)](https://github.com/pStrikeZ/Cherrygram)!
 
