@@ -195,7 +195,7 @@ void AyuLanguage::applyBuiltinTranslations() {
 	apply("ayu_EnableUnreadIndicators", "开启未读角标", "開啟未讀角標");
 	apply("ayu_DisableUnreadIndicators", "关闭未读角标", "關閉未讀角標");
 	apply("ayu_CategoryMod", "pStrikeZ Mod", "pStrikeZ Mod");
-	apply("ayu_ModFixEmbedPlus", "FixEmbed Plus", "FixEmbed Plus");
+	apply("ayu_ModFixEmbedPlus", "FixEmbed 增强", "FixEmbed 增強");
 	apply("ayu_ModCollapseTopBarActions", "聊天顶部栏按钮全部折叠到三个点菜单", "聊天頂部列按鈕全部摺疊到三個點選單");
 	apply("ayu_ModMenuGroupNavigation", "浏览与信息", "瀏覽與資訊");
 	apply("ayu_ModMenuGroupManage", "管理与工具", "管理與工具");
