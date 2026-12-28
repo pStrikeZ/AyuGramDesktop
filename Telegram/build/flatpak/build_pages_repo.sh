@@ -122,7 +122,7 @@ chmod 755 "${BUILD_DIR}/files/bin/ayugram-desktop"
 cat > "${BUILD_DIR}/files/bin/apply_extra" <<'EOF'
 #!/bin/sh
 set -e
-tar -xJf AyuGram.tar.xz
+tar --no-same-owner -xJf AyuGram.tar.xz
 chmod 755 AyuGram
 rm -f AyuGram.tar.xz
 EOF

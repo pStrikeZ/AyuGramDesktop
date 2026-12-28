@@ -29,6 +29,9 @@ A personal fork of [AyuGram Desktop](https://github.com/AyuGram/AyuGramDesktop) 
   - Right-click any logged-in account or the main-menu `Archived Chats` button to independently hide/show unread badges and counters.
 - **Shared Regex Filter Admin Bypass**
   - Option in Filters (`Ignore Shared Filters (Can Delete)`) to skip shared regex rules in chats where you have delete-message permissions without affecting blocked-user hiding or per-dialog rules.
+- **GitHub Releases Auto-Updater & Windows In-Place Self-Update** (`Settings -> Advanced -> Version and updates`)
+  - Replaces the native updater with a build-commit-timestamp check against `pStrikeZ/AyuGramDesktop` GitHub Releases (using Telegram's configured proxy and ETag caching).
+  - On Windows (writable install directory), downloads the platform `.zip`, verifies its GitHub SHA-256 digest, stages and swaps binaries in place with automatic rollback on failure, and relaunches seamlessly. On Linux Flatpak, prompts with `flatpak update`.
 - **Cleaner Main Drawer**
   - Moved `Money` and `News` into Settings (without `NEW` badges).
 
@@ -48,7 +51,20 @@ Check out upstream [AyuGram Documentation](https://docs.ayugram.one/desktop/) fo
 
 ## Downloads
 
-Prebuilt packages for **Windows (x64)**, **Windows (ARM64)**, and **Linux (x64 Flatpak)** are built via GitHub Actions — grab them directly from the [Actions](https://github.com/pStrikeZ/AyuGramDesktop/actions) artifacts or [Releases](https://github.com/pStrikeZ/AyuGramDesktop/releases) page.
+Prebuilt packages for **Windows (x64)**, **Windows (ARM64)**, and **Linux (x64 Flatpak & `.tar.xz`)** are built via GitHub Actions — grab them directly from the [Actions](https://github.com/pStrikeZ/AyuGramDesktop/actions) artifacts or [Releases](https://github.com/pStrikeZ/AyuGramDesktop/releases) page.
+
+### Linux Flatpak Repository (`flatpak update`)
+
+A lightweight Flatpak `extra-data` OSTree repository is published via GitHub Pages (metadata only; the binary archive is downloaded directly from GitHub Releases and SHA-256 verified by Flatpak):
+
+```bash
+# User installation (recommended; use `sudo flatpak ... --system` for system-wide install)
+flatpak remote-add --user --if-not-exists --no-gpg-verify ayugram-mod https://pstrikez.github.io/AyuGramDesktop/flatpak/ayugram.flatpakrepo
+flatpak install --user ayugram-mod com.ayugram.desktop
+
+# Update to the latest release
+flatpak update --user com.ayugram.desktop
+```
 
 > **macOS users:** good luck.
 

@@ -384,7 +384,7 @@ jobs:
           cp -L "${BIN_PATH}" "${TAR_STAGE}/AyuGram"
           chmod 755 "${TAR_STAGE}/AyuGram"
           TAR_OUT="out/flatpak/AyuGram-${{ steps.version.outputs.full }}-linux-x86_64.tar.xz"
-          tar -cJf "${TAR_OUT}" -C "${TAR_STAGE}" AyuGram
+          tar --owner=0 --group=0 -cJf "${TAR_OUT}" -C "${TAR_STAGE}" AyuGram
           rm -rf "${TAR_STAGE}"
           ls -lh "${FP_OUT}" "${TAR_OUT}"
 
