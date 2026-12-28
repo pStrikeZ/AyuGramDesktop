@@ -196,6 +196,11 @@ void AyuLanguage::applyBuiltinTranslations() {
 	apply("ayu_DisableUnreadIndicators", "关闭未读角标", "關閉未讀角標");
 	apply("ayu_CategoryMod", "pStrikeZ Mod", "pStrikeZ Mod");
 	apply("ayu_ModFixEmbedPlus", "FixEmbed Plus", "FixEmbed Plus");
+	apply("ayu_ModCollapseTopBarActions", "聊天顶部栏按钮全部折叠到三个点菜单", "聊天頂部列按鈕全部摺疊到三個點選單");
+	apply("ayu_ModMenuGroupNavigation", "浏览与信息", "瀏覽與資訊");
+	apply("ayu_ModMenuGroupManage", "管理与工具", "管理與工具");
+	apply("ayu_ModMenuGroupCreate", "发布与动态", "發布與動態");
+	apply("ayu_ModMenuGroupCleanup", "清理与操作", "清理與操作");
 	apply("ayu_ModTwitterFixupxIv", "X / Twitter / Bluesky 走 FxEmbed 即时预览", "X / Twitter / Bluesky 走 FxEmbed 即時預覽");
 	apply("ayu_ModFxEmbedTwitterDomain", "X / Twitter 实例域名（i. 格式）", "X / Twitter 實例網域（i. 格式）");
 	apply("ayu_ModFxEmbedBlueskyIv", "启用 Bluesky 即时预览", "啟用 Bluesky 即時預覽");

@@ -147,6 +147,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtWidgets/QApplication>
 
 // AyuGram includes
+#include "ayu/ayu_mod_settings.h"
 #include "ayu/features/forward/ayu_forward.h"
 #include "ayu/ui/context_menu/context_menu.h"
 #include "ayu/utils/qt_key_modifiers_extended.h"
@@ -2005,32 +2006,124 @@ void Filler::fillSearchResultMenuActions() {
 }
 
 void Filler::fillHistoryActions() {
-	addToggleMuteSubmenu(true);
+	const auto compact = AyuModSettings::CollapseTopBarActions();
+	addToggleMuteSubmenu(!compact);
 	AyuUi::AddAyuGramActions(_peer, _thread, _controller, _addAction);
-	addCreateTopic();
-	addInfo();
-	AyuUi::AddJumpToBeginningAction(_peer, _thread, _controller, _addAction);
-	AyuUi::AddOpenChannelAction(_peer, _controller, _addAction);
-	addViewAsTopics();
-	addManageChat();
-	addPostStory();
-	addStoryDrafts();
-	addStoryArchive();
-	addSupportInfo();
-	addBoostChat();
-	addCreatePoll();
-	addCreateTodoList();
-	addThemeEdit();
-	addToggleNoForwards();
-	addViewDiscussion();
-	addDirectMessages();
-	addExportChat();
-	addTranslate();
-	addReport();
-	addClearHistory();
-	AyuUi::AddDeleteOwnMessagesAction(_peer, _topic, _controller, _addAction);
-	addDeleteChat();
-	addLeaveChat();
+	if (!compact) {
+		addCreateTopic();
+		addInfo();
+		AyuUi::AddJumpToBeginningAction(_peer, _thread, _controller, _addAction);
+		AyuUi::AddOpenChannelAction(_peer, _controller, _addAction);
+		addViewAsTopics();
+		addManageChat();
+		addPostStory();
+		addStoryDrafts();
+		addStoryArchive();
+		addSupportInfo();
+		addBoostChat();
+		addCreatePoll();
+		addCreateTodoList();
+		addThemeEdit();
+		addToggleNoForwards();
+		addViewDiscussion();
+		addDirectMessages();
+		addExportChat();
+		addTranslate();
+		addReport();
+		addClearHistory();
+		AyuUi::AddDeleteOwnMessagesAction(_peer, _topic, _controller, _addAction);
+		addDeleteChat();
+		addLeaveChat();
+		return;
+	}
+
+	const auto addGroup = [&](
+			const QString &title,
+			const style::icon *icon,
+			Fn<void(Filler &)> fillGroup) {
+		auto hasAny = false;
+		auto probe = Filler(
+			_controller,
+			_request,
+			PeerMenuCallback([&](PeerMenuCallback::Args &&) {
+				hasAny = true;
+				return nullptr;
+			}),
+			_restartBot);
+		fillGroup(probe);
+		if (!hasAny) {
+			return;
+		}
+		const auto controller = _controller;
+		const auto request = _request;
+		const auto restartBot = _restartBot;
+		_addAction({
+			.text = title,
+			.handler = nullptr,
+			.icon = icon,
+			.fillSubmenu = [=](not_null<Ui::PopupMenu*> menu) {
+				auto sub = Filler(
+					controller,
+					request,
+					Ui::Menu::CreateAddActionCallback(menu),
+					restartBot);
+				fillGroup(sub);
+			},
+		});
+	};
+
+	addGroup(
+		tr::ayu_ModMenuGroupNavigation(tr::now),
+		&st::menuIconInfo,
+		[](Filler &f) {
+			f.addInfo();
+			AyuUi::AddJumpToBeginningAction(
+				f._peer,
+				f._thread,
+				f._controller,
+				f._addAction);
+			AyuUi::AddOpenChannelAction(f._peer, f._controller, f._addAction);
+			f.addViewAsTopics();
+			f.addViewDiscussion();
+			f.addDirectMessages();
+			f.addSupportInfo();
+		});
+	addGroup(
+		tr::ayu_ModMenuGroupManage(tr::now),
+		&st::menuIconManage,
+		[](Filler &f) {
+			f.addManageChat();
+			f.addCreateTopic();
+			f.addBoostChat();
+			f.addThemeEdit();
+			f.addToggleNoForwards();
+			f.addTranslate();
+			f.addExportChat();
+		});
+	addGroup(
+		tr::ayu_ModMenuGroupCreate(tr::now),
+		&st::menuIconStoriesSavedSection,
+		[](Filler &f) {
+			f.addPostStory();
+			f.addStoryDrafts();
+			f.addStoryArchive();
+			f.addCreatePoll();
+			f.addCreateTodoList();
+		});
+	addGroup(
+		tr::ayu_ModMenuGroupCleanup(tr::now),
+		&st::menuIconDelete,
+		[](Filler &f) {
+			f.addReport();
+			f.addClearHistory();
+			AyuUi::AddDeleteOwnMessagesAction(
+				f._peer,
+				f._topic,
+				f._controller,
+				f._addAction);
+			f.addDeleteChat();
+			f.addLeaveChat();
+		});
 }
 
 void Filler::fillProfileActions() {

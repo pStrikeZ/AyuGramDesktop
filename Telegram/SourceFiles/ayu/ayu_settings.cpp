@@ -74,6 +74,8 @@ QString gFxEmbedBlueskyDomain = u"i.fxbsky.app"_q;
 QString gFxEmbedTranslateLang;
 bool gFxEmbedResolveTco = true;
 rpl::event_stream<> gFxEmbedSettingsUpdates;
+bool gCollapseTopBarActions = false;
+rpl::event_stream<bool> gCollapseTopBarActionsUpdates;
 std::vector<QString> gCustomFontFiles;
 rpl::event_stream<> gCustomFontFilesUpdates;
 base::flat_map<QString, QString> gCustomFontFamilyCache;
@@ -1412,6 +1414,7 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"fxEmbedBlueskyDomain", gFxEmbedBlueskyDomain},
 		{"fxEmbedTranslateLang", gFxEmbedTranslateLang},
 		{"fxEmbedResolveTco", gFxEmbedResolveTco},
+		{"collapseTopBarActions", gCollapseTopBarActions},
 		{"customFontFiles", gCustomFontFiles},
 		{"customFontFileWeights", gCustomFontFileWeights},
 		{"messageShotSettings", s._messageShotSettings}
@@ -1539,6 +1542,7 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	gFxEmbedBlueskyDomain = ValueOr(j, "fxEmbedBlueskyDomain", u"i.fxbsky.app"_q);
 	gFxEmbedTranslateLang = ValueOr(j, "fxEmbedTranslateLang", QString());
 	gFxEmbedResolveTco = ValueOr(j, "fxEmbedResolveTco", true);
+	gCollapseTopBarActions = ValueOr(j, "collapseTopBarActions", false);
 	gCustomFontFiles = ValueOr(j, "customFontFiles", std::vector<QString>{});
 	gCustomFontFileWeights = ValueOr(
 		j,
@@ -1705,6 +1709,23 @@ void SetFxEmbedResolveTco(bool enabled) {
 
 rpl::producer<> FxEmbedSettingsChanges() {
 	return gFxEmbedSettingsUpdates.events();
+}
+
+bool CollapseTopBarActions() {
+	return gCollapseTopBarActions;
+}
+
+void SetCollapseTopBarActions(bool enabled) {
+	if (gCollapseTopBarActions == enabled) {
+		return;
+	}
+	gCollapseTopBarActions = enabled;
+	AyuSettings::save();
+	gCollapseTopBarActionsUpdates.fire_copy(enabled);
+}
+
+rpl::producer<bool> CollapseTopBarActionsChanges() {
+	return gCollapseTopBarActionsUpdates.events();
 }
 
 std::vector<QString> CustomFontFiles() {

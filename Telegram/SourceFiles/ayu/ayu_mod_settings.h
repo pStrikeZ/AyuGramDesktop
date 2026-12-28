@@ -28,6 +28,10 @@ void SetFxEmbedResolveTco(bool enabled);
 
 [[nodiscard]] rpl::producer<> FxEmbedSettingsChanges();
 
+[[nodiscard]] bool CollapseTopBarActions();
+void SetCollapseTopBarActions(bool enabled);
+[[nodiscard]] rpl::producer<bool> CollapseTopBarActionsChanges();
+
 [[nodiscard]] std::vector<QString> CustomFontFiles();
 void SetCustomFontFiles(std::vector<QString> files);
 [[nodiscard]] rpl::producer<> CustomFontFilesChanges();

@@ -76,12 +76,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QWindow>
 
 // AyuGram includes
+#include "ayu/ayu_mod_settings.h"
 #include "ayu/ayu_settings.h"
 #include "boxes/peers/edit_participants_box.h"
 #include "data/data_chat_filters.h"
 #include "history/admin_log/history_admin_log_section.h"
 #include "styles/style_ayu_icons.h"
 #include "styles/style_ayu_styles.h"
+#include "styles/style_menu_icons.h"
 
 
 namespace HistoryView {
@@ -196,6 +198,11 @@ TopBarWidget::TopBarWidget(
 	});
 
 	AyuSettings::getInstance().quickAdminShortcutsChanges(
+	) | rpl::on_next([=](bool) {
+		updateControlsVisibility();
+	}, lifetime());
+
+	AyuModSettings::CollapseTopBarActionsChanges(
 	) | rpl::on_next([=](bool) {
 		updateControlsVisibility();
 	}, lifetime());
@@ -445,6 +452,101 @@ void TopBarWidget::showPeerMenu() {
 		return;
 	}
 	const auto addAction = Ui::Menu::CreateAddActionCallback(_menu);
+	if (AyuModSettings::CollapseTopBarActions() && !_chooseForReportReason) {
+		const auto section = _activeChat.section;
+		const auto historyMode = (section == Section::History);
+		const auto peer = _activeChat.key.peer();
+		const auto pinnedInSavedMessages = (section == Section::Pinned)
+			&& peer
+			&& peer->isSelf();
+		const auto searchAllowed = historyMode
+			|| (section == Section::Replies)
+			|| (section == Section::Pinned && !pinnedInSavedMessages)
+			|| (section == Section::SavedSublist
+				&& _activeChat.key.sublist());
+		auto addedCollapsed = false;
+		if (searchAllowed) {
+			addAction(
+				tr::lng_shortcuts_search(tr::now),
+				[=] { _search->clicked(Qt::KeyboardModifiers(), Qt::LeftButton); },
+				&st::menuIconSearch);
+			addedCollapsed = true;
+		}
+		const auto hasInfo = !_activeChat.key.folder()
+			&& (historyMode
+				? true
+				: (section == Section::Replies)
+				? (_activeChat.key.topic() != nullptr)
+				: (section == Section::SavedSublist)
+				? (_activeChat.key.sublist() != nullptr
+					&& _activeChat.key.sublist()->parentChat())
+				: false);
+		if (hasInfo
+			&& !_controller->adaptive().isOneColumn()
+			&& _controller->canShowThirdSection()) {
+			addAction(
+				tr::lng_settings_section_info(tr::now),
+				[=] { toggleInfoSection(); },
+				&st::menuIconInfo);
+			addedCollapsed = true;
+		}
+		if (historyMode && peer) {
+			if (const auto user = peer->asUser()) {
+				if (!user->isSelf()
+					&& !user->isBot()
+					&& !user->isInaccessible()
+					&& !peer->isServiceUser()) {
+					addAction(
+						tr::lng_profile_action_short_call(tr::now),
+						[=] { call({}); },
+						&st::menuIconPhone);
+					addedCollapsed = true;
+				}
+			} else if (peer->canManageGroupCall()
+				|| (peer->groupCall() && peer->groupCall()->fullCount() == 0)) {
+				addAction(
+					tr::lng_group_call_title(tr::now),
+					[=] { groupCall(); },
+					&st::menuIconPhone);
+				addedCollapsed = true;
+			}
+		}
+		const auto &settings = AyuSettings::getInstance();
+		if (settings.quickAdminShortcuts()
+			&& section != Section::ChatsList
+			&& peer) {
+			if (const auto channel = peer->asChannel()) {
+				const auto amAdmin = channel->hasAdminRights()
+					|| channel->amCreator();
+				if (amAdmin) {
+					addAction(
+						tr::lng_manage_peer_recent_actions(tr::now),
+						[=] {
+							_controller->showSection(
+								std::make_shared<AdminLog::SectionMemento>(
+									channel));
+						},
+						&st::menuIconGroupLog);
+					addedCollapsed = true;
+				}
+				if (amAdmin || channel->isMegagroup()) {
+					addAction(
+						tr::lng_manage_peer_administrators(tr::now),
+						[=] {
+							ParticipantsBoxController::Start(
+								_controller,
+								peer,
+								ParticipantsBoxController::Role::Admins);
+						},
+						&st::menuIconAdmin);
+					addedCollapsed = true;
+				}
+			}
+		}
+		if (addedCollapsed) {
+			addAction({ .isSeparator = true });
+		}
+	}
 	Window::FillDialogsEntryMenu(_controller, _activeChat, addAction);
 	if (_menu->empty()) {
 		closeMenu();
@@ -1184,7 +1286,9 @@ void TopBarWidget::updateSearchVisibility() {
 			&& !pinnedInSavedMessages)
 		|| (_activeChat.section == Section::SavedSublist
 			&& _activeChat.key.sublist());
-	_search->setVisible(searchAllowedMode && !_chooseForReportReason);
+	_search->setVisible(searchAllowedMode
+		&& !_chooseForReportReason
+		&& !AyuModSettings::CollapseTopBarActions());
 }
 
 void TopBarWidget::updateInfoButtonVisibility() {
@@ -1496,14 +1600,11 @@ void TopBarWidget::updateControlsVisibility() {
 		_searchCancel->show(anim::type::normal);
 		updateSearchJumpToDateVisibility();
 	}
-	_menuToggle->setVisible(hasMenu
-		&& !_chooseForReportReason
-		&& (_narrowRatio < 1.
-			|| (rootChatsListBar() && _activeChat.key.folder())));
-	_infoToggle->setVisible(hasInfo
+	const auto collapseTopBar = AyuModSettings::CollapseTopBarActions();
+	const auto infoVisible = hasInfo
 		&& !isOneColumn
 		&& _controller->canShowThirdSection()
-		&& !_chooseForReportReason);
+		&& !_chooseForReportReason;
 
 	const auto shortcutsChannel = [&]() -> ChannelData* {
 		if (!settings.quickAdminShortcuts()
@@ -1516,9 +1617,9 @@ void TopBarWidget::updateControlsVisibility() {
 	const auto amChannelAdmin = shortcutsChannel
 		&& (shortcutsChannel->hasAdminRights()
 			|| shortcutsChannel->amCreator());
-	_recentActions->setVisible(amChannelAdmin);
-	_admins->setVisible(amChannelAdmin
-		|| (shortcutsChannel && shortcutsChannel->isMegagroup()));
+	const auto recentActionsVisible = amChannelAdmin;
+	const auto adminsVisible = amChannelAdmin
+		|| (shortcutsChannel && shortcutsChannel->isMegagroup());
 
 	const auto callsEnabled = [&] {
 		if (const auto peer = _activeChat.key.peer()) {
@@ -1531,9 +1632,9 @@ void TopBarWidget::updateControlsVisibility() {
 		}
 		return false;
 	}();
-	_call->setVisible(historyMode
+	const auto callVisible = historyMode
 		&& callsEnabled
-		&& !_chooseForReportReason);
+		&& !_chooseForReportReason;
 	const auto groupCallsEnabled = [&] {
 		if (const auto peer = _activeChat.key.peer()) {
 			if (!peer->isUser() && peer->canManageGroupCall()) {
@@ -1545,9 +1646,35 @@ void TopBarWidget::updateControlsVisibility() {
 		}
 		return false;
 	}();
-	_groupCall->setVisible(historyMode
+	const auto groupCallVisible = historyMode
 		&& groupCallsEnabled
-		&& !_chooseForReportReason);
+		&& !_chooseForReportReason;
+	const auto pinnedInSavedMessages = (section == Section::Pinned)
+		&& _activeChat.key.peer()
+		&& _activeChat.key.peer()->isSelf();
+	const auto searchVisible = (historyMode
+		|| (section == Section::Replies)
+		|| (section == Section::Pinned && !pinnedInSavedMessages)
+		|| (section == Section::SavedSublist
+			&& _activeChat.key.sublist()))
+		&& !_chooseForReportReason;
+	const auto hasCollapsedActions = collapseTopBar
+		&& (searchVisible
+			|| infoVisible
+			|| callVisible
+			|| groupCallVisible
+			|| recentActionsVisible
+			|| adminsVisible);
+
+	_menuToggle->setVisible((hasMenu || hasCollapsedActions)
+		&& !_chooseForReportReason
+		&& (_narrowRatio < 1.
+			|| (rootChatsListBar() && _activeChat.key.folder())));
+	_infoToggle->setVisible(infoVisible && !collapseTopBar);
+	_recentActions->setVisible(recentActionsVisible && !collapseTopBar);
+	_admins->setVisible(adminsVisible && !collapseTopBar);
+	_call->setVisible(callVisible && !collapseTopBar);
+	_groupCall->setVisible(groupCallVisible && !collapseTopBar);
 
 	if (_membersShowArea) {
 		_membersShowArea->setVisible(!_chooseForReportReason);

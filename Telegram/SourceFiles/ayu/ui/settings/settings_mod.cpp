@@ -475,22 +475,29 @@ void BuildFixEmbedPlusContent(SectionBuilder &builder) {
 		}));
 	};
 
-	builder.addButton({
-		.id = u"ayu/mod_twitter_fixupx_iv"_q,
-		.title = tr::ayu_ModTwitterFixupxIv(),
-		.st = &st::settingsButtonNoIcon,
-		.toggled = rpl::single(
-			rpl::empty
-		) | rpl::then(
-			AyuModSettings::FxEmbedSettingsChanges()
-		) | rpl::map([] {
-			return AyuModSettings::TwitterFixupxIv();
-		}),
-		.onClick = [] {
-			AyuModSettings::SetTwitterFixupxIv(
-				!AyuModSettings::TwitterFixupxIv());
-		},
-	});
+	const auto addToggle = [&](
+			const QString &id,
+			rpl::producer<QString> title,
+			bool initial,
+			Fn<void(bool)> setter) {
+		const auto btn = builder.addButton({
+			.id = id,
+			.title = std::move(title),
+			.st = &st::settingsButtonNoIcon,
+			.toggled = rpl::single(initial),
+		});
+		if (btn) {
+			btn->toggledValue() | rpl::on_next([=](bool v) {
+				setter(v);
+			}, btn->lifetime());
+		}
+	};
+
+	addToggle(
+		u"ayu/mod_twitter_fixupx_iv"_q,
+		tr::ayu_ModTwitterFixupxIv(),
+		AyuModSettings::TwitterFixupxIv(),
+		[](bool v) { AyuModSettings::SetTwitterFixupxIv(v); });
 	builder.addButton({
 		.id = u"ayu/mod_fxembed_twitter_domain"_q,
 		.title = tr::ayu_ModFxEmbedTwitterDomain(),
@@ -512,22 +519,11 @@ void BuildFixEmbedPlusContent(SectionBuilder &builder) {
 				});
 		},
 	});
-	builder.addButton({
-		.id = u"ayu/mod_fxembed_bluesky_iv"_q,
-		.title = tr::ayu_ModFxEmbedBlueskyIv(),
-		.st = &st::settingsButtonNoIcon,
-		.toggled = rpl::single(
-			rpl::empty
-		) | rpl::then(
-			AyuModSettings::FxEmbedSettingsChanges()
-		) | rpl::map([] {
-			return AyuModSettings::FxEmbedBlueskyIv();
-		}),
-		.onClick = [] {
-			AyuModSettings::SetFxEmbedBlueskyIv(
-				!AyuModSettings::FxEmbedBlueskyIv());
-		},
-	});
+	addToggle(
+		u"ayu/mod_fxembed_bluesky_iv"_q,
+		tr::ayu_ModFxEmbedBlueskyIv(),
+		AyuModSettings::FxEmbedBlueskyIv(),
+		[](bool v) { AyuModSettings::SetFxEmbedBlueskyIv(v); });
 	builder.addButton({
 		.id = u"ayu/mod_fxembed_bluesky_domain"_q,
 		.title = tr::ayu_ModFxEmbedBlueskyDomain(),
@@ -573,22 +569,11 @@ void BuildFixEmbedPlusContent(SectionBuilder &builder) {
 				});
 		},
 	});
-	builder.addButton({
-		.id = u"ayu/mod_fxembed_resolve_tco"_q,
-		.title = tr::ayu_ModFxEmbedResolveTco(),
-		.st = &st::settingsButtonNoIcon,
-		.toggled = rpl::single(
-			rpl::empty
-		) | rpl::then(
-			AyuModSettings::FxEmbedSettingsChanges()
-		) | rpl::map([] {
-			return AyuModSettings::FxEmbedResolveTco();
-		}),
-		.onClick = [] {
-			AyuModSettings::SetFxEmbedResolveTco(
-				!AyuModSettings::FxEmbedResolveTco());
-		},
-	});
+	addToggle(
+		u"ayu/mod_fxembed_resolve_tco"_q,
+		tr::ayu_ModFxEmbedResolveTco(),
+		AyuModSettings::FxEmbedResolveTco(),
+		[](bool v) { AyuModSettings::SetFxEmbedResolveTco(v); });
 	builder.addSkip();
 }
 
@@ -614,6 +599,22 @@ void BuildContent(SectionBuilder &builder) {
 		.targetSection = AyuFixEmbedPlus::Id(),
 		.icon = { &st::menuIconLink },
 	});
+
+	builder.addSkip();
+	builder.addDivider();
+	builder.addSkip();
+
+	const auto collapseBtn = builder.addButton({
+		.id = u"ayu/mod_collapse_top_bar_actions"_q,
+		.title = tr::ayu_ModCollapseTopBarActions(),
+		.st = &st::settingsButtonNoIcon,
+		.toggled = rpl::single(AyuModSettings::CollapseTopBarActions()),
+	});
+	if (collapseBtn) {
+		collapseBtn->toggledValue() | rpl::on_next([](bool v) {
+			AyuModSettings::SetCollapseTopBarActions(v);
+		}, collapseBtn->lifetime());
+	}
 	builder.addSkip();
 }
 
