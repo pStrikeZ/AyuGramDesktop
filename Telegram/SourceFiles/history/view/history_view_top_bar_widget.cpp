@@ -504,10 +504,23 @@ void TopBarWidget::showPeerMenu() {
 				}
 			} else if (peer->canManageGroupCall()
 				|| (peer->groupCall() && peer->groupCall()->fullCount() == 0)) {
-				addAction(
-					tr::lng_group_call_title(tr::now),
-					[=] { groupCall(); },
-					&st::menuIconPhone);
+				if (HasGroupCallMenu(peer)) {
+					addAction({
+						.text = tr::lng_group_call_title(tr::now),
+						.icon = &st::menuIconVideoChat,
+						.fillSubmenu = [=](not_null<Ui::PopupMenu*> menu) {
+							Window::FillVideoChatMenu(
+								_controller,
+								_activeChat,
+								Ui::Menu::CreateAddActionCallback(menu));
+						},
+					});
+				} else {
+					addAction(
+						tr::lng_group_call_title(tr::now),
+						[=] { groupCall(); },
+						&st::menuIconVideoChat);
+				}
 				addedCollapsed = true;
 			}
 		}

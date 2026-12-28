@@ -2301,7 +2301,14 @@ constexpr auto kRepliesFetchLimit = 50;
 		not_null<Main::Session*> targetSession,
 		not_null<Main::Session*> altSession,
 		PeerId savedPeerId,
-		bool *requestedFullPeer) {
+		int *fullPeerBudget) {
+	const auto canRequestFull = [&] {
+		if (!fullPeerBudget || *fullPeerBudget <= 0) {
+			return false;
+		}
+		--(*fullPeerBudget);
+		return true;
+	};
 	if (!peerIsChannel(savedPeerId)) {
 		return nullptr;
 	}
@@ -2327,17 +2334,13 @@ constexpr auto kRepliesFetchLimit = 50;
 				if (const auto curDisc = curLinked->discussionLink()) {
 					return curDisc;
 				}
-				targetSession->api().requestFullPeer(curLinked);
-				if (requestedFullPeer) {
-					*requestedFullPeer = true;
+				if (canRequestFull()) {
+					targetSession->api().requestFullPeer(curLinked);
 				}
 				return nullptr;
 			}
-		} else if (!altChan->discussionLinkKnown()) {
+		} else if (!altChan->discussionLinkKnown() && canRequestFull()) {
 			altSession->api().requestFullPeer(altChan);
-			if (requestedFullPeer) {
-				*requestedFullPeer = true;
-			}
 		}
 	}
 	{
@@ -2354,9 +2357,8 @@ constexpr auto kRepliesFetchLimit = 50;
 				if (const auto curDisc = origChan->discussionLink()) {
 					return curDisc;
 				}
-				targetSession->api().requestFullPeer(origChan);
-				if (requestedFullPeer) {
-					*requestedFullPeer = true;
+				if (canRequestFull()) {
+					targetSession->api().requestFullPeer(origChan);
 				}
 				return nullptr;
 			}
@@ -2518,7 +2520,9 @@ void SyncAggregatedReplies(not_null<History*> targetHistory, bool force) {
 
 	for (const auto &[index, account] : Core::App().domain().accounts()) {
 		const auto altSession = account->maybeSession();
-		if (!altSession || altSession == targetSession) {
+		if (!altSession
+			|| altSession == targetSession
+			|| altSession->mtp().dcstate() != MTP::ConnectedState) {
 			continue;
 		}
 		const auto altUid = altSession->userId().bare;
@@ -2560,7 +2564,7 @@ void SyncAggregatedReplies(not_null<History*> targetHistory, bool force) {
 			if (!liveHistory || !liveHistory->loadedAtBottom()) {
 				return;
 			}
-			auto requestedFull = false;
+			auto fullPeerBudget = 5;
 			const auto processList = [&](
 					const QVector<MTPMessage> &messages,
 					const MTPVector<MTPChat> &chats,
@@ -2589,7 +2593,7 @@ void SyncAggregatedReplies(not_null<History*> targetHistory, bool force) {
 						liveTarget,
 						altSession,
 						savedPeerId,
-						&requestedFull);
+						&fullPeerBudget);
 					if (!targetSavedPeer) {
 						continue;
 					}
@@ -2635,7 +2639,7 @@ void SyncAggregatedReplies(not_null<History*> targetHistory, bool force) {
 					data.vusers());
 			}, [](const MTPDmessages_messagesNotModified &) {
 			});
-			if (requestedFull) {
+			if (fullPeerBudget < 5 && !force) {
 				base::call_delayed(1500, liveTarget, [=] {
 					if (const auto h = liveTarget->data().historyLoaded(
 							RepliesPeerIdFor(liveTarget))) {
@@ -2730,14 +2734,14 @@ void OnRepliesMessageAdded(
 		if (!targetHistory || !targetHistory->loadedAtBottom()) {
 			continue;
 		}
-		auto requestedFull = false;
+		auto fullPeerBudget = 1;
 		const auto targetSavedPeer = ResolveTargetDiscussionPeer(
 			targetSession,
 			altSession,
 			savedPeerId,
-			&requestedFull);
+			&fullPeerBudget);
 		if (!targetSavedPeer) {
-			if (requestedFull) {
+			if (fullPeerBudget < 1) {
 				base::call_delayed(1500, targetSession, [=] {
 					if (const auto h = targetSession->data().historyLoaded(
 							RepliesPeerIdFor(targetSession))) {

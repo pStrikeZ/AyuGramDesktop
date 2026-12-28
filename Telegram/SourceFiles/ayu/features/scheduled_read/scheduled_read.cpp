@@ -5,6 +5,7 @@
 #include "ayu/utils/telegram_helpers.h"
 #include "base/timer.h"
 #include "core/application.h"
+#include "data/data_channel.h"
 #include "data/data_chat_filters.h"
 #include "data/data_folder.h"
 #include "data/data_session.h"
@@ -30,8 +31,10 @@
 #include <QSet>
 #include <QUuid>
 
+#include <deque>
 #include <map>
 #include <mutex>
+#include <set>
 
 namespace ScheduledRead {
 namespace {
@@ -40,6 +43,8 @@ constexpr auto kTickIntervalMs = crl::time(15 * 1000);
 constexpr auto kStartupDelayMs = qint64(6000);
 constexpr auto kArchiveWaitTimeoutMs = qint64(60 * 1000);
 constexpr auto kMaxWeakNetRetries = 2;
+constexpr auto kPacedReadIntervalMs = crl::time(400);
+constexpr auto kPacedReadBatchSize = 5;
 
 struct State {
 	std::mutex mutex;
@@ -51,7 +56,10 @@ struct State {
 	std::map<QString, QString> weeklyLastMinute;
 	std::map<QString, qint64> pendingSinceMs;
 	std::map<QString, int> followUpRetries;
+	std::map<uint64, std::deque<PeerId>> pacedQueue;
+	std::map<uint64, std::set<PeerId>> pacedQueuedSet;
 	std::unique_ptr<base::Timer> timer;
+	std::unique_ptr<base::Timer> pacedTimer;
 	rpl::event_stream<> updates;
 };
 
@@ -192,17 +200,135 @@ bool IsGhostSuppressed(uint64 userId) {
 	return ghost.isGhostModeActive() || !ghost.sendReadMessages();
 }
 
+bool IsReadableHistory(not_null<History*> history) {
+	if (const auto channel = history->peer->asChannel()) {
+		if (!channel->amIn()) {
+			return false;
+		}
+	}
+	return history->chatListBadgesState().unread
+		|| history->unreadMentions().has()
+		|| history->unreadReactions().has();
+}
+
 bool HasUnreadInList(not_null<Dialogs::MainList*> list) {
 	for (const auto &row : list->indexed()->all()) {
 		if (const auto history = row->history()) {
-			if (history->chatListBadgesState().unread
-				|| history->unreadMentions().has()
-				|| history->unreadReactions().has()) {
+			if (IsReadableHistory(history)) {
 				return true;
 			}
 		}
 	}
 	return false;
+}
+
+void CollectReadableFromList(
+		not_null<Dialogs::MainList*> list,
+		std::vector<PeerId> &out,
+		std::set<PeerId> &seen) {
+	for (const auto &row : list->indexed()->all()) {
+		if (const auto history = row->history()) {
+			if (IsReadableHistory(history)
+				&& seen.insert(history->peer->id).second) {
+				out.push_back(history->peer->id);
+			}
+		}
+	}
+}
+
+void DrainPacedQueue() {
+	auto batch = std::vector<std::pair<not_null<Main::Session*>, std::vector<PeerId>>>();
+	auto hasRemaining = false;
+	{
+		auto &st = GetState();
+		std::lock_guard<std::mutex> lock(st.mutex);
+		for (auto it = st.pacedQueue.begin(); it != st.pacedQueue.end(); ) {
+			const auto uid = it->first;
+			auto &queue = it->second;
+			if (queue.empty()) {
+				st.pacedQueuedSet.erase(uid);
+				it = st.pacedQueue.erase(it);
+				continue;
+			}
+			const auto session = getSession(static_cast<ID>(uid));
+			if (!session || IsGhostSuppressed(uid)) {
+				st.pacedQueuedSet.erase(uid);
+				it = st.pacedQueue.erase(it);
+				continue;
+			}
+			if (session->mtp().dcstate() != MTP::ConnectedState) {
+				hasRemaining = true;
+				++it;
+				continue;
+			}
+			auto peers = std::vector<PeerId>();
+			peers.reserve(kPacedReadBatchSize);
+			auto &queuedSet = st.pacedQueuedSet[uid];
+			while (!queue.empty() && int(peers.size()) < kPacedReadBatchSize) {
+				const auto peerId = queue.front();
+				queue.pop_front();
+				queuedSet.erase(peerId);
+				peers.push_back(peerId);
+			}
+			if (!peers.empty()) {
+				batch.emplace_back(session, std::move(peers));
+			}
+			if (queue.empty()) {
+				st.pacedQueuedSet.erase(uid);
+				it = st.pacedQueue.erase(it);
+			} else {
+				hasRemaining = true;
+				++it;
+			}
+		}
+		if (!hasRemaining && st.pacedTimer) {
+			st.pacedTimer->cancel();
+		}
+	}
+
+	for (const auto &[session, peers] : batch) {
+		for (const auto peerId : peers) {
+			if (const auto history = session->data().historyLoaded(peerId)) {
+				if (IsReadableHistory(history)) {
+					MarkAsReadThread(history);
+				}
+			}
+		}
+	}
+}
+
+void EnqueuePacedReads(uint64 uid, std::vector<PeerId> peers) {
+	if (peers.empty()) {
+		return;
+	}
+	auto shouldStart = false;
+	{
+		auto &st = GetState();
+		std::lock_guard<std::mutex> lock(st.mutex);
+		auto &queue = st.pacedQueue[uid];
+		auto &queuedSet = st.pacedQueuedSet[uid];
+		for (const auto peerId : peers) {
+			if (queuedSet.insert(peerId).second) {
+				queue.push_back(peerId);
+			}
+		}
+		if (!st.pacedTimer) {
+			st.pacedTimer = std::make_unique<base::Timer>([] {
+				DrainPacedQueue();
+			});
+		}
+		if (!queue.empty() && !st.pacedTimer->isActive()) {
+			shouldStart = true;
+		}
+	}
+	if (shouldStart) {
+		DrainPacedQueue();
+		auto &st = GetState();
+		std::lock_guard<std::mutex> lock(st.mutex);
+		if (!st.pacedQueue.empty() && st.pacedTimer && !st.pacedTimer->isActive()) {
+			st.pacedTimer->callEach(kPacedReadIntervalMs);
+		}
+	}
 }
 
 bool HasUnreadForRule(not_null<Main::Session*> session, const Rule &rule) {
@@ -347,6 +473,7 @@ void Tick() {
 				if (const auto rit = st.followUpRetries.find(rk);
 					rit != st.followUpRetries.end()
 					&& connected
+					&& (!st.pacedQueue.contains(uid) || st.pacedQueue[uid].empty())
 					&& IsRuleReady(session, rule, kArchiveWaitTimeoutMs)) {
 					toRun.push_back({ session, rule, rk, true });
 				}
@@ -432,21 +559,24 @@ bool RunRule(
 		}
 		return false;
 	}
+	auto peers = std::vector<PeerId>();
+	auto seen = std::set<PeerId>();
 	if (rule.scope == ScopeType::All) {
-		MarkAsReadChatList(session->data().chatsList());
+		CollectReadableFromList(session->data().chatsList(), peers, seen);
 	} else {
 		auto &filters = session->data().chatsFilters();
 		for (const auto fid : rule.folderIds) {
 			if (fid > 0) {
-				MarkAsReadChatList(filters.chatsList(FilterId(fid)));
+				CollectReadableFromList(filters.chatsList(FilterId(fid)), peers, seen);
 			}
 		}
 	}
 	if (rule.includeArchived) {
 		if (const auto archive = session->data().folderLoaded(Data::Folder::kId)) {
-			MarkAsReadChatList(session->data().chatsList(archive));
+			CollectReadableFromList(session->data().chatsList(archive), peers, seen);
 		}
 	}
+	EnqueuePacedReads(uid, std::move(peers));
 	return true;
 }
 
