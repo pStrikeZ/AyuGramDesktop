@@ -107,7 +107,9 @@ if [ "$BUILD_BINARY" -eq 1 ]; then
 			-e CCACHE_DIR=/ccache
 			-e CCACHE_BASEDIR=/usr/src/tdesktop
 			-e CCACHE_COMPRESS=1
-			-e CCACHE_MAXSIZE="${CCACHE_MAXSIZE:-1.5G}"
+			-e CCACHE_NOHASHDIR=1
+			-e CCACHE_PCH_EXTSUM=1
+			-e CCACHE_MAXSIZE="${CCACHE_MAXSIZE:-2.5G}"
 			-e CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime
 		)
 	fi
@@ -135,10 +137,17 @@ if old in s:
 PY
 	fi
 	echo "[flatpak] Building AyuGram binary (${LINUX_TARGET}, Qt 6) via ${DOCKER_IMAGE}..."
-	docker run "${DOCKER_ARGS[@]}" "${DOCKER_IMAGE}" \
-		/usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh \
-		--target "${LINUX_TARGET}" --qt 6 \
-		"${CMAKE_EXTRA_ARGS[@]}"
+	if [ -n "$CCACHE_DIR_HOST" ]; then
+		docker run "${DOCKER_ARGS[@]}" "${DOCKER_IMAGE}" \
+			bash -ec 'unset CCACHE_DISABLE; ccache -z || true; /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh "$@"; ccache -s || true' _ \
+			--target "${LINUX_TARGET}" --qt 6 \
+			"${CMAKE_EXTRA_ARGS[@]}"
+	else
+		docker run "${DOCKER_ARGS[@]}" "${DOCKER_IMAGE}" \
+			/usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh \
+			--target "${LINUX_TARGET}" --qt 6 \
+			"${CMAKE_EXTRA_ARGS[@]}"
+	fi
 fi
 
 if [ -z "$BINARY_PATH" ]; then

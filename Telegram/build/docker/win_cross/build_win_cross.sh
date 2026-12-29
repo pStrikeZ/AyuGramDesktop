@@ -70,7 +70,7 @@ apply_patch_if_needed() {
 apply_patch_if_needed /work/tdesktop/Telegram/lib_webview "${PATCHES_DIR}/lib_webview_clang_cl.patch"
 apply_patch_if_needed /work/tdesktop/Telegram/lib_ui "${PATCHES_DIR}/lib_ui_clang_cl.patch"
 
-EXTRA_CXX_FLAGS="/FI/work/tdesktop/Telegram/build/docker/win_cross/clang_cl_compat.h -Wno-c++11-narrowing -Wno-clang-cl-pch -Wno-deprecated-this-capture -Wno-missing-field-initializers -Wno-missing-designated-field-initializers"
+EXTRA_CXX_FLAGS="/FI/work/tdesktop/Telegram/build/docker/win_cross/clang_cl_compat.h -Xclang -fno-pch-timestamp -Wno-c++11-narrowing -Wno-clang-cl-pch -Wno-deprecated-this-capture -Wno-missing-field-initializers -Wno-missing-designated-field-initializers"
 EXTRA_C_FLAGS=""
 LTO_CMAKE_FLAG="OFF"
 if [ "$ENABLE_LTO" -eq 1 ]; then
@@ -84,7 +84,9 @@ if [ -n "${CCACHE_DIR:-}" ] && command -v ccache >/dev/null 2>&1; then
     export CCACHE_BASEDIR=/work/tdesktop
     export CCACHE_COMPRESS=1
     export CCACHE_COMPRESSLEVEL=6
-    export CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime
+    export CCACHE_NOHASHDIR=true
+    export CCACHE_PCH_EXTSUM=true
+    export CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime,file_macro
     CCACHE_CMAKE_ARGS+=(
         -DCMAKE_C_COMPILER_LAUNCHER=ccache
         -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
