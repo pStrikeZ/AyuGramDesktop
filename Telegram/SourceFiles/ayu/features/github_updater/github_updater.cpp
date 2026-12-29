@@ -46,6 +46,9 @@
 #ifndef AYU_BUILD_COMMIT_TIME
 #define AYU_BUILD_COMMIT_TIME 0ULL
 #endif // AYU_BUILD_COMMIT_TIME
+#ifndef AYU_BUILD_COMMIT_SHA
+#define AYU_BUILD_COMMIT_SHA ""
+#endif // AYU_BUILD_COMMIT_SHA
 
 namespace AyuGithubUpdater {
 namespace {
@@ -104,6 +107,28 @@ constexpr auto kMaxReleaseNotesChars = 900;
 	return QDateTime::fromSecsSinceEpoch(secs)
 		.toLocalTime()
 		.toString(u"yyyy-MM-dd HH:mm"_q);
+}
+
+[[nodiscard]] bool IsSameBuild(const ReleaseInfo &info) {
+	auto normalizedTag = info.tag.trimmed();
+	if (normalizedTag.startsWith(u'v', Qt::CaseInsensitive)) {
+		normalizedTag.remove(0, 1);
+	}
+	const auto appVer = QString::fromLatin1(AppVersionStr).trimmed();
+	if (!normalizedTag.isEmpty()
+		&& !appVer.isEmpty()
+		&& normalizedTag.compare(appVer, Qt::CaseInsensitive) == 0) {
+		return true;
+	}
+	const auto sha = QString::fromLatin1(AYU_BUILD_COMMIT_SHA).trimmed();
+	if (sha.size() >= 7) {
+		if (info.tag.contains(sha, Qt::CaseInsensitive)
+			|| info.name.contains(sha, Qt::CaseInsensitive)
+			|| info.assetName.contains(sha, Qt::CaseInsensitive)) {
+			return true;
+		}
+	}
+	return false;
 }
 
 [[nodiscard]] QString TrimReleaseNotes(const QString &raw) {
@@ -585,7 +610,8 @@ void Manager::handleCheckReply(bool manual) {
 	}
 
 	const auto localTime = buildCommitTime();
-	const auto isNewer = (info.publishedAt > 0)
+	const auto isNewer = !IsSameBuild(info)
+		&& (info.publishedAt > 0)
 		&& (localTime == 0 || info.publishedAt > localTime + kTimestampToleranceSec);
 	if (!isNewer) {
 		setStatus({ .state = State::UpToDate, .release = std::move(info) });

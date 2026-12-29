@@ -3381,6 +3381,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/Telegram PREFIX Resources FILES ${
 target_include_directories(Telegram PRIVATE ${src_loc})
 
 set(AYU_BUILD_COMMIT_TIME "0")
+set(AYU_BUILD_COMMIT_SHA "")
 find_package(Git QUIET)
 if (GIT_FOUND)
     execute_process(
@@ -3393,13 +3394,23 @@ if (GIT_FOUND)
     if (_ayu_git_commit_time MATCHES "^[0-9]+$")
         set(AYU_BUILD_COMMIT_TIME "${_ayu_git_commit_time}")
     endif()
+    execute_process(
+        COMMAND "${GIT_EXECUTABLE}" rev-parse --short=7 HEAD
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+        OUTPUT_VARIABLE _ayu_git_commit_sha
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET
+    )
+    if (_ayu_git_commit_sha MATCHES "^[0-9a-fA-F]+$")
+        set(AYU_BUILD_COMMIT_SHA "${_ayu_git_commit_sha}")
+    endif()
 endif()
 if (AYU_BUILD_COMMIT_TIME STREQUAL "0")
     string(TIMESTAMP AYU_BUILD_COMMIT_TIME "%s" UTC)
 endif()
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/gen")
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/gen/ayu_build_commit_time.h.tmp"
-    "#pragma once\n#define AYU_BUILD_COMMIT_TIME ${AYU_BUILD_COMMIT_TIME}ULL\n")
+    "#pragma once\n#define AYU_BUILD_COMMIT_TIME ${AYU_BUILD_COMMIT_TIME}ULL\n#define AYU_BUILD_COMMIT_SHA \"${AYU_BUILD_COMMIT_SHA}\"\n")
 execute_process(
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
         "${CMAKE_CURRENT_BINARY_DIR}/gen/ayu_build_commit_time.h.tmp"
