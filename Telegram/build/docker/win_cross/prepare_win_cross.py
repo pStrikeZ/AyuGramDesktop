@@ -915,7 +915,7 @@ def stage_tdesktop_rust(ctx: CrossCtx):
     pins = [
         ('tlottie', 'https://github.com/dkaraush/tlottie.git', '92df98dc209bc39b1e567ec74a8c86a0af5239de'),
         ('wallet-engine', 'https://github.com/i582/wallet-engine.git', 'e59e0d89d7ee90c388bf36e3334c5b276f396697'),
-        ('tinyasr', 'https://github.com/dkaraush/tinyasr.git', 'e034289132667fa8e87dd8d474a4dc59d447b2dc'),
+        ('tinyasr', 'https://github.com/dkaraush/tinyasr.git', 'bd8e59900de75a18ce1dc0041d6afb703a53c117'),
         ('tinylid', 'https://github.com/dkaraush/tinylid.git', 'dc720ee2289ff0cbf95959a888294be1b928ac072'),
         ('tmath', 'https://github.com/desktop-app/tmath.git', '07d318749f99f6fb876d94191fb816595eb32eb3'),
         ('tmarkdown', 'https://github.com/desktop-app/tmarkdown.git', 'dd7cf4866be733acc1e22becc257143f4720c198'),
