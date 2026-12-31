@@ -36,6 +36,8 @@ void SetCollapseTopBarActions(bool enabled);
 void SetComposeBarCustomLayout(bool enabled);
 [[nodiscard]] bool ComposeBarHideSendWhenEmpty();
 void SetComposeBarHideSendWhenEmpty(bool enabled);
+[[nodiscard]] bool ComposeBarSendAsInSendSlot();
+void SetComposeBarSendAsInSendSlot(bool enabled);
 [[nodiscard]] std::vector<QString> ComposeBarOrder();
 void SetComposeBarOrder(std::vector<QString> order);
 void ResetComposeBarOrder();

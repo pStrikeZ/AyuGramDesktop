@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/chat/chat_style.h"
 
+#include "ui/chat/chat_reaction_background.h"
 #include "ui/chat/chat_theme.h"
 #include "ui/chat/chat_theme_readability.h"
 #include "ui/image/image_prepare.h" // ImageRoundRadius
@@ -670,7 +671,12 @@ ChatStyle::ChatStyle(not_null<const style::palette*> isolated)
 
 ChatStyle::~ChatStyle() = default;
 
-void ChatStyle::apply(not_null<ChatTheme*> theme) {
+void ChatStyle::apply(
+		not_null<ChatTheme*> theme,
+		ChatSurface surface,
+		Fn<bool()> isClassic) {
+	_surface = surface;
+	_isClassic = theme->key() ? nullptr : std::move(isClassic);
 	applyCustomPalette(theme->palette());
 }
 
@@ -687,9 +693,8 @@ void ChatStyle::updateDarkValue() {
 
 void ChatStyle::applyCustomPalette(const style::palette *palette) {
 	assignPalette(palette ? palette : style::main_palette::get().get());
-	if (palette) {
-		_defaultPaletteChangeLifetime.destroy();
-	} else {
+	_defaultPaletteChangeLifetime.destroy();
+	if (!palette) {
 		style::PaletteChanged(
 		) | rpl::on_next([=] {
 			assignPalette(style::main_palette::get());
@@ -731,11 +736,23 @@ void ChatStyle::clearColorIndexCaches() {
 	for (auto &cache : _coloredQuoteCaches) {
 		cache = nullptr;
 	}
+	for (auto &cache : _serviceQuoteCache) {
+		cache = nullptr;
+	}
+	for (auto &cache : _serviceReplyCache) {
+		cache = nullptr;
+	}
 	_collectibleCaches.clear();
 }
 
 void ChatStyle::assignPalette(not_null<const style::palette*> palette) {
 	*static_cast<style::palette*>(this) = *palette;
+	_grayOutgoing = (_surface == ChatSurface::Page)
+		&& _isClassic
+		&& _isClassic();
+	if (_surface == ChatSurface::Page) {
+		AdjustPaletteForPage(*this, _grayOutgoing);
+	}
 
 	// Only our own icons. style::internal::ResetIcons() would instead reset
 	// every icon in the process - including the app's, which this palette has
@@ -764,6 +781,7 @@ void ChatStyle::assignPalette(not_null<const style::palette*> palette) {
 		style.msgShadowCornersSmall = {};
 		style.msgShadowCornersLarge = {};
 	}
+	_reactionBackground.reset();
 	_serviceBgCornersNormal = {};
 	_serviceBgCornersInverted = {};
 	_msgBotKbOverBgAddCornersSmall = {};

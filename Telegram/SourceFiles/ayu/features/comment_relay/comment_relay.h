@@ -1,6 +1,7 @@
 #pragma once
 
 #include "api/api_common.h"
+#include "api/api_media.h"
 #include "base/flat_map.h"
 #include "data/data_msg_id.h"
 #include "data/data_peer_id.h"
@@ -19,6 +20,7 @@ class PeerData;
 class PhotoData;
 enum class NewMessageType;
 enum class SendMediaType;
+struct HistoryTranscription;
 struct SendingAlbum;
 
 namespace Data {
@@ -152,7 +154,8 @@ void NotifyAltOutboxRead(not_null<History*> altHistory);
 	VoiceWaveform waveform,
 	crl::time duration,
 	bool video,
-	std::shared_ptr<Media::Encode::VideoSource> videoSource,
+	Api::RoundVideoSource videoSource,
+	rpl::producer<HistoryTranscription> transcription,
 	const Api::SendAction &action);
 
 [[nodiscard]] bool TryRelayExistingDocument(

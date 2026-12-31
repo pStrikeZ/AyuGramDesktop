@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "api/api_common.h"
+#include "editor/video_cover.h"
 #include "menu/menu_send_details.h"
 
 namespace style {
@@ -18,6 +19,10 @@ struct PopupMenu;
 namespace ChatHelpers {
 class Show;
 } // namespace ChatHelpers
+
+namespace Ui::Menu {
+class Menu;
+} // namespace Ui::Menu
 
 namespace Ui {
 class PopupMenu;
@@ -50,12 +55,15 @@ enum class ActionType : uchar {
 	RemoveCover,
 	ChangePrice,
 	ReplyToForward,
+	AiCompose,
+	SendAs,
 };
 struct Action {
 	using Type = ActionType;
 
 	Api::SendOptions options;
 	Type type = Type::Send;
+	Editor::CoverSource coverSource = Editor::CoverSource::File;
 };
 [[nodiscard]] Fn<void(Action, Details)> DefaultCallback(
 	std::shared_ptr<ChatHelpers::Show> show,
@@ -66,6 +74,17 @@ void AddAlternateSendAction(
 	const style::ComposeIcons &icons,
 	std::optional<bool> silentByDefault,
 	Fn<void(Api::SendOptions)> send);
+
+void AddEditCoverAction(
+	not_null<Ui::PopupMenu*> menu,
+	Fn<void(Editor::CoverSource)> edit);
+
+void FillMediaEditActions(
+	not_null<Ui::Menu::Menu*> menu,
+	Ui::PopupMenu *popup,
+	const style::ComposeIcons &icons,
+	Details details,
+	Fn<void(Action, Details)> action);
 
 FillMenuResult FillSendMenu(
 	not_null<Ui::PopupMenu*> menu,

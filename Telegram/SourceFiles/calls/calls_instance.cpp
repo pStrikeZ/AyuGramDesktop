@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "apiwrap.h"
 #include "base/platform/base_platform_file_utilities.h"
+#include "base/platform/base_platform_info.h"
 #include "base/unixtime.h"
 #include "boxes/abstract_box.h" // Ui::show().
 #include "calls/group/calls_choose_join_as.h"
@@ -24,8 +25,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "data/data_changes.h"
-#include "data/data_channel.h"
-#include "data/data_chat.h"
 #include "data/data_group_call.h"
 #include "data/data_histories.h"
 #include "data/data_session.h"
@@ -44,10 +43,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/mtproto_dh_utils.h"
 #include "platform/platform_specific.h"
 #include "ui/boxes/confirm_box.h"
-#include "ui/toast/toast.h"
 
 #include <tgcalls/VideoCaptureInterface.h>
 #include <tgcalls/StaticThreads.h>
+
+#include <QtCore/QVersionNumber>
+
+#include <opus.h>
 
 namespace Calls {
 namespace {
@@ -78,6 +80,24 @@ using GroupCallSound = GroupCall::Delegate::GroupCallSound;
 	return QDir(VoipModelsFolder()).entryInfoList(
 		QDir::Files,
 		QDir::Time);
+}
+
+[[nodiscard]] bool VoipModelsUsable() {
+	static const auto result = [] {
+		const auto version = QString::fromLatin1(opus_get_version_string());
+		// The models are DRED weights, other versions use another format.
+		const auto number = QVersionNumber::fromString(
+			version.section(' ', 1));
+		const auto usable = (opus_dred_get_size() > 0)
+			&& (number.majorVersion() == 1)
+			&& (number.minorVersion() == 6);
+		if (!usable) {
+			LOG(("Calls Info: No Opus DRED in %1, skipping VoIP models."
+				).arg(version));
+		}
+		return usable;
+	}();
+	return result;
 }
 
 [[nodiscard]] QString FindVoipModel() {
@@ -119,6 +139,8 @@ public:
 	auto groupCallGetVideoCapture(const QString &deviceId)
 		-> std::shared_ptr<tgcalls::VideoCaptureInterface> override;
 	FnMut<void()> groupCallAddAsyncWaiter() override;
+
+	std::optional<QString> recorderCameraId;
 
 private:
 	const not_null<Instance*> _instance;
@@ -177,7 +199,11 @@ auto Instance::Delegate::callGetVideoCapture(
 	const QString &deviceId,
 	bool isScreenCapture)
 -> std::shared_ptr<tgcalls::VideoCaptureInterface> {
-	return _instance->getVideoCapture(deviceId, isScreenCapture);
+	auto result = _instance->getVideoCapture(deviceId, isScreenCapture);
+	if (!isScreenCapture) {
+		recorderCameraId = std::nullopt;
+	}
+	return result;
 }
 
 void Instance::Delegate::groupCallFinished(not_null<GroupCall*> call) {
@@ -213,7 +239,7 @@ void Instance::Delegate::groupCallPlaySound(GroupCallSound sound) {
 
 auto Instance::Delegate::groupCallGetVideoCapture(const QString &deviceId)
 -> std::shared_ptr<tgcalls::VideoCaptureInterface> {
-	return _instance->getVideoCapture(deviceId, false);
+	return callGetVideoCapture(deviceId, false);
 }
 
 FnMut<void()> Instance::Delegate::groupCallAddAsyncWaiter() {
@@ -225,7 +251,7 @@ Instance::Instance()
 , _cachedDhConfig(std::make_unique<DhConfig>())
 , _chooseJoinAs(std::make_unique<Group::ChooseJoinAsProcess>())
 , _startWithRtmp(std::make_unique<Group::StartRtmpProcess>())
-, _voipModelPath(FindVoipModel())
+, _voipModelPath(VoipModelsUsable() ? FindVoipModel() : QString())
 , _voipModelsTimer([=] {
 	if (const auto session = Core::App().maybePrimarySession()) {
 		requestVoipModels(session);
@@ -313,6 +339,16 @@ void Instance::startOrJoinGroupCall(
 void Instance::startOrJoinConferenceCall(StartConferenceInfo args) {
 	Expects(args.call || args.show);
 
+	const auto source = base::make_weak((args.migrating && !args.call)
+		? currentCall()
+		: nullptr);
+	if (source
+		&& _startingGroupCall
+		&& _startingGroupCall->createRequestSent()
+		&& _startingGroupCallSource.get() == source.get()) {
+		return;
+	}
+
 	const auto migrationInfo = (args.migrating
 		&& args.call
 		&& _currentCallPanel)
@@ -348,6 +384,23 @@ void Instance::startOrJoinConferenceCall(StartConferenceInfo args) {
 			destroyGroupCall(was.get());
 		}
 		_startingGroupCall = std::move(call);
+		_startingGroupCallSource = source;
+		_currentCallChanges.events() | rpl::filter([=](Call *now) {
+			return now && (_startingGroupCall.get() == raw);
+		}) | rpl::on_next([=] {
+			_delegate->groupCallFinished(raw);
+		}, raw->lifetime());
+		if (source) {
+			rpl::combine(
+				source->mutedValue(),
+				source->stateValue()
+			) | rpl::filter([=](bool muted, Call::State state) {
+				return (_startingGroupCall.get() == raw)
+					&& (muted || state != Call::State::Established);
+			}) | rpl::on_next([=] {
+				raw->setMuted(MuteState::Muted);
+			}, raw->lifetime());
+		}
 	}
 }
 
@@ -355,6 +408,11 @@ void Instance::startedConferenceReady(
 		not_null<GroupCall*> call,
 		StartConferenceInfo args) {
 	if (_startingGroupCall.get() != call) {
+		return;
+	}
+	const auto current = currentCall();
+	if (current && current != _startingGroupCallSource.get()) {
+		_delegate->groupCallFinished(call);
 		return;
 	}
 	const auto migrationInfo = _currentCallPanel
@@ -704,6 +762,9 @@ bool Instance::waitForVoipModel(
 }
 
 void Instance::requestVoipModels(not_null<Main::Session*> session) {
+	if (!VoipModelsUsable()) {
+		return;
+	}
 	_voipModelsTimer.callOnce(kDailyRefreshTimeout, Qt::PreciseTimer);
 	_voipModelsRequestId = session->api().request(
 		MTPmessages_GetVoipModels(MTP_int(kVoipModelsVersion))
@@ -1228,25 +1289,56 @@ void Instance::requestPermissionOrFail(Platform::PermissionType type, Fn<void()>
 std::shared_ptr<tgcalls::VideoCaptureInterface> Instance::getVideoCapture(
 		std::optional<QString> deviceId,
 		bool isScreenCapture) {
-	if (auto result = _videoCapture.lock()) {
-		if (deviceId) {
+	const auto startDeviceId = (deviceId && !deviceId->isEmpty())
+		? *deviceId
+		: Core::App().settings().cameraDeviceId();
+	const auto key = startDeviceId.isEmpty()
+		? Webrtc::kDefaultDeviceId
+		: startDeviceId;
+	if (auto result = isScreenCapture ? nullptr : _videoCapture.lock()) {
+		const auto group = (_startingGroupCall
+				&& _startingGroupCall->hasCameraCapture())
+			|| (_currentGroupCall && _currentGroupCall->hasCameraCapture());
+		const auto sharing = _currentCall && _currentCall->isSharingScreen();
+		const auto idle = !group
+			&& (!_currentCall || !_currentCall->peekVideoCapture());
+		if (deviceId
+			|| ((sharing || idle) && _delegate->recorderCameraId != key)) {
+			if (group) {
+				_delegate->recorderCameraId = std::nullopt;
+			} else {
+				_delegate->recorderCameraId = key;
+			}
 			result->switchToDevice(
-				(deviceId->isEmpty()
-					? Core::App().settings().cameraDeviceId()
-					: *deviceId).toStdString(),
+				startDeviceId.toStdString(),
 				isScreenCapture);
 		}
 		return result;
 	}
-	const auto startDeviceId = (deviceId && !deviceId->isEmpty())
-		? *deviceId
-		: Core::App().settings().cameraDeviceId();
 	auto result = std::shared_ptr<tgcalls::VideoCaptureInterface>(
 		tgcalls::VideoCaptureInterface::Create(
 			tgcalls::StaticThreads::getThreads(),
-			startDeviceId.toStdString()));
-	_videoCapture = result;
+			startDeviceId.toStdString(),
+			isScreenCapture));
+	if (!isScreenCapture) {
+		if constexpr (Platform::IsMac()) {
+			_videoCaptureNative = result;
+			result = std::shared_ptr<tgcalls::VideoCaptureInterface>(
+				std::make_shared<decltype(result)>(result),
+				result.get());
+		}
+		_videoCapture = result;
+		_delegate->recorderCameraId = key;
+	}
 	return result;
+}
+
+void Instance::holdVideoCaptureUntilDisabled(
+		not_null<tgcalls::VideoCaptureInterface*> capture) {
+	const auto native = _videoCaptureNative.lock();
+	if (native.get() == capture.get()) {
+		native->withNativeImplementation([native](void *) {});
+	}
 }
 
 void Instance::registerConferenceInvite(
@@ -1370,7 +1462,6 @@ void Instance::showConferenceInvite(
 	const auto media = item ? item->media() : nullptr;
 	const auto call = media ? media->call() : nullptr;
 	const auto conferenceId = call ? call->conferenceId : 0;
-	const auto video = call->video;
 	if (!conferenceId
 		|| call->state != Data::CallState::Invitation
 		|| user->isSelf()
@@ -1399,6 +1490,7 @@ void Instance::showConferenceInvite(
 		LOG(("Ignoring too old conference call invitation."));
 	} else {
 		const auto delegate = _delegate.get();
+		const auto video = call->video;
 		auto call = std::make_unique<Call>(
 			delegate,
 			user,

@@ -1806,7 +1806,8 @@ bool TryRelaySendVoice(
 		VoiceWaveform waveform,
 		crl::time duration,
 		bool video,
-		std::shared_ptr<Media::Encode::VideoSource> videoSource,
+		Api::RoundVideoSource videoSource,
+		rpl::producer<HistoryTranscription> transcription,
 		const Api::SendAction &action) {
 	const auto history = action.history;
 	const auto mainChannel = history->peer->asChannel();
@@ -1836,6 +1837,7 @@ bool TryRelaySendVoice(
 				duration,
 				video,
 				videoSource,
+				rpl::duplicate(transcription),
 				altAction);
 		});
 }
@@ -2148,6 +2150,7 @@ bool TryRelayEditMessage(
 				altChannel->input(),
 				MTP_int(msgId.bare),
 				MTP_string(text.text),
+				MTPVector<MTPTranscriptionTimestamp>(),
 				Data::WebPageForMTP(webpage, text.text.isEmpty()),
 				MTPReplyMarkup(),
 				sentEntities,
@@ -2401,6 +2404,104 @@ constexpr auto kRepliesFetchLimit = 50;
 	return false;
 }
 
+[[nodiscard]] MTPMessageReplyHeader BuildTargetReplyHeader(
+		not_null<ChannelData*> targetSavedPeer,
+		const MTPMessageReplyHeader *src) {
+	if (!src || src->type() != mtpc_messageReplyHeader) {
+		return MTPMessageReplyHeader();
+	}
+	const auto &d = src->c_messageReplyHeader();
+	const auto msgId = d.vreply_to_msg_id();
+	if (!msgId) {
+		return MTPMessageReplyHeader();
+	}
+	using RFlag = MTPDmessageReplyHeader::Flag;
+	auto flags = RFlag::f_reply_to_msg_id | RFlag::f_reply_to_peer_id;
+	if (d.is_forum_topic()) {
+		flags |= RFlag::f_forum_topic;
+	}
+	if (d.is_quote()) {
+		flags |= RFlag::f_quote;
+	}
+	const auto topId = d.vreply_to_top_id();
+	if (topId) {
+		flags |= RFlag::f_reply_to_top_id;
+	}
+	const auto quoteText = d.vquote_text();
+	if (quoteText) {
+		flags |= RFlag::f_quote_text;
+	}
+	const auto quoteEntities = d.vquote_entities();
+	if (quoteEntities) {
+		flags |= RFlag::f_quote_entities;
+	}
+	const auto quoteOffset = d.vquote_offset();
+	if (quoteOffset) {
+		flags |= RFlag::f_quote_offset;
+	}
+	return MTP_messageReplyHeader(
+		MTP_flags(flags),
+		*msgId,
+		peerToMTP(targetSavedPeer->id),
+		MTPMessageFwdHeader(),
+		MTPMessageMedia(),
+		topId ? *topId : MTPint(),
+		quoteText ? *quoteText : MTPstring(),
+		quoteEntities ? *quoteEntities : MTPVector<MTPMessageEntity>(),
+		quoteOffset ? *quoteOffset : MTPint(),
+		MTPint(),
+		MTPbytes(),
+		MTPVector<MTPRichText>());
+}
+
+[[nodiscard]] MTPMessageReplyHeader BuildTargetReplyHeaderFromItem(
+		not_null<Main::Session*> targetSession,
+		not_null<ChannelData*> targetSavedPeer,
+		not_null<HistoryItem*> item) {
+	const auto reply = item->Get<HistoryMessageReply>();
+	if (!reply || !reply->fields().messageId) {
+		return MTPMessageReplyHeader();
+	}
+	const auto &f = reply->fields();
+	using RFlag = MTPDmessageReplyHeader::Flag;
+	auto flags = RFlag::f_reply_to_msg_id | RFlag::f_reply_to_peer_id;
+	if (f.topicPost) {
+		flags |= RFlag::f_forum_topic;
+	}
+	if (f.manualQuote) {
+		flags |= RFlag::f_quote;
+	}
+	const auto hasQuoteText = !f.quote.text.isEmpty();
+	if (hasQuoteText) {
+		flags |= RFlag::f_quote_text;
+	}
+	const auto quoteEntities = hasQuoteText
+		? Api::EntitiesToMTP(
+			targetSession,
+			f.quote.entities,
+			Api::ConvertOption::SkipLocal)
+		: MTPVector<MTPMessageEntity>();
+	if (!quoteEntities.v.isEmpty()) {
+		flags |= RFlag::f_quote_entities;
+	}
+	if (f.quoteOffset > 0) {
+		flags |= RFlag::f_quote_offset;
+	}
+	return MTP_messageReplyHeader(
+		MTP_flags(flags),
+		MTP_int(f.messageId.bare),
+		peerToMTP(targetSavedPeer->id),
+		MTPMessageFwdHeader(),
+		MTPMessageMedia(),
+		MTPint(),
+		hasQuoteText ? MTP_string(f.quote.text) : MTPstring(),
+		quoteEntities,
+		(f.quoteOffset > 0) ? MTP_int(f.quoteOffset) : MTPint(),
+		MTPint(),
+		MTPbytes(),
+		MTPVector<MTPRichText>());
+}
+
 void InjectAggregatedReply(
 		not_null<History*> targetHistory,
 		not_null<Main::Session*> altSession,
@@ -2410,7 +2511,8 @@ void InjectAggregatedReply(
 		const QString &senderName,
 		const QString &text,
 		const MTPVector<MTPMessageEntity> &entities,
-		bool hasEntities) {
+		bool hasEntities,
+		const MTPMessageReplyHeader &replyHeader) {
 	if (!targetHistory->loadedAtBottom() || !savedMsgId) {
 		return;
 	}
@@ -2433,17 +2535,20 @@ void InjectAggregatedReply(
 		: u"%1 [%2]"_q.arg(senderName, altName);
 	const auto body = text.isEmpty() ? u"[Media]"_q : text;
 	const auto localId = targetHistory->owner().nextLocalMessageId();
+	const auto hasReply = (replyHeader.type() == mtpc_messageReplyHeader);
 
 	using Flag = MTPDmessage::Flag;
 	const auto flags = Flag::f_from_id
 		| Flag::f_fwd_from
+		| (hasReply ? Flag::f_reply_to : Flag(0))
 		| (hasEntities ? Flag::f_entities : Flag(0));
 	using FwdFlag = MTPDmessageFwdHeader::Flag;
+	// WHY: omitting f_saved_from_name/f_saved_from_id lets @replies render
+	// the message natively with author + group + reply bar instead of
+	// "Forwarded from".
 	const auto fwdFlags = FwdFlag::f_from_name
 		| FwdFlag::f_saved_from_peer
-		| FwdFlag::f_saved_from_msg_id
-		| FwdFlag::f_saved_from_name
-		| FwdFlag::f_saved_date;
+		| FwdFlag::f_saved_from_msg_id;
 
 	const auto mtpMsg = MTP_message(
 		MTP_flags(flags),
@@ -2463,15 +2568,16 @@ void InjectAggregatedReply(
 			peerToMTP(targetSavedPeer->id),
 			MTP_int(savedMsgId.bare),
 			MTPPeer(),
-			MTP_string(displayFrom),
-			MTP_int(date),
+			MTPstring(),
+			MTPint(),
 			MTPstring()),
 		MTPlong(),
 		MTPlong(),
 		MTPPeer(),
-		MTPMessageReplyHeader(),
+		replyHeader,
 		MTP_int(date),
 		MTP_string(body),
+		MTPVector<MTPTranscriptionTimestamp>(),
 		MTPMessageMedia(),
 		MTPReplyMarkup(),
 		entities,
@@ -2610,6 +2716,9 @@ void SyncAggregatedReplies(not_null<History*> targetHistory, bool force) {
 						}
 					}
 					const auto entitiesPtr = d.ventities();
+					const auto replyHeader = BuildTargetReplyHeader(
+						targetSavedPeer,
+						d.vreply_to());
 					InjectAggregatedReply(
 						liveHistory,
 						altSession,
@@ -2619,7 +2728,8 @@ void SyncAggregatedReplies(not_null<History*> targetHistory, bool force) {
 						senderName,
 						qs(d.vmessage()),
 						entitiesPtr ? *entitiesPtr : MTPVector<MTPMessageEntity>(),
-						entitiesPtr != nullptr);
+						entitiesPtr != nullptr,
+						replyHeader);
 				}
 			};
 			result.match([&](const MTPDmessages_messages &data) {
@@ -2755,6 +2865,10 @@ void OnRepliesMessageAdded(
 			targetSession,
 			text.entities,
 			Api::ConvertOption::SkipLocal);
+		const auto replyHeader = BuildTargetReplyHeaderFromItem(
+			targetSession,
+			targetSavedPeer,
+			item);
 		InjectAggregatedReply(
 			targetHistory,
 			altSession,
@@ -2764,7 +2878,8 @@ void OnRepliesMessageAdded(
 			senderName,
 			text.text,
 			mtpEntities,
-			!mtpEntities.v.isEmpty());
+			!mtpEntities.v.isEmpty(),
+			replyHeader);
 	}
 }
 

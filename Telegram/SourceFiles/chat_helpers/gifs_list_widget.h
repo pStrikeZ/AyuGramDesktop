@@ -14,6 +14,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtCore/QTimer>
 
+class QPainter;
+
 namespace style {
 struct ComposeIcons;
 } // namespace style
@@ -66,6 +68,7 @@ struct GifsListDescriptor {
 	const style::EmojiPan *st = nullptr;
 	PeerData *inlineQueryPeer = nullptr;
 	bool chooseBeforeLoad = false;
+	bool onlyRemoteGifs = false;
 };
 
 class GifsListWidget final
@@ -155,7 +158,7 @@ private:
 	void inlineResultsDone(const MTPmessages_BotResults &result);
 
 	void updateSelected();
-	void paintInlineItems(Painter &p, QRect clip);
+	void paintInlineItems(QPainter &p, QRect clip);
 	void refreshIcons();
 	[[nodiscard]] std::vector<StickerIcon> fillIcons();
 
@@ -182,6 +185,8 @@ private:
 	const std::shared_ptr<Show> _show;
 	const bool _requireConfirmation = false;
 	const bool _chooseBeforeLoad;
+	const bool _onlyRemoteGifs;
+	Ui::CornersPixmaps _gifCorners;
 	std::unique_ptr<Ui::TabbedSearch> _search;
 
 	MTP::Sender _api;

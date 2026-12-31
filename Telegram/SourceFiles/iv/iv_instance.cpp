@@ -8,10 +8,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "iv/iv_instance.h"
 
 #include "api/api_news_feed.h"
+#include "api/api_updates.h"
 #include "apiwrap.h"
 #include "base/call_delayed.h"
 #include "base/platform/base_platform_info.h"
-#include "base/unixtime.h"
 #include "boxes/share_box.h"
 #include "core/application.h"
 #include "core/click_handler_types.h"
@@ -720,6 +720,9 @@ void Instance::showOpenedPage(
 		QString hash,
 		bool requestFullOnOpen,
 		ShownCallback shown) {
+	if (session->updates().simRestricted()) {
+		return;
+	}
 	if (Platform::IsMac()) {
 		// Otherwise IV is not visible under the media viewer.
 		Core::App().hideMediaView();
@@ -753,6 +756,7 @@ void Instance::showOpenedPage(
 		});
 	_shownSession = session;
 	_shown->events() | rpl::on_next([=](Controller::Event event) {
+		Core::App().guardEnter();
 		using Type = Controller::Event::Type;
 		const auto lower = event.url.toLower();
 		const auto urlChecked = lower.startsWith("http://")
@@ -953,6 +957,12 @@ void Instance::trackSession(not_null<Main::Session*> session) {
 	) | rpl::on_next([=] {
 		closeSessionDataViews(session);
 	}, session->lifetime());
+	session->updates().simRestrictionChanges(
+	) | rpl::filter(
+		rpl::mappers::_1
+	) | rpl::on_next([=] {
+		closeMarkdownsForSession(session);
+	}, session->lifetime());
 	session->data().itemRemoved(
 	) | rpl::on_next([=](not_null<const HistoryItem*> item) {
 		closeMarkdownsForItem(session, item->fullId());
@@ -1041,6 +1051,12 @@ void Instance::closeMarkdownsForSession(not_null<Main::Session*> session) {
 	for (const auto &key : keys) {
 		takeMarkdown(key);
 	}
+	if (_shownSession == session) {
+		_shownSession = nullptr;
+	}
+	if (_shown && _shown->showingFrom(session)) {
+		destroyLater(base::take(_shown));
+	}
 }
 
 void Instance::closeSessionDataViews(not_null<Main::Session*> session) {
@@ -1051,12 +1067,6 @@ void Instance::closeSessionDataViews(not_null<Main::Session*> session) {
 		} else {
 			++i;
 		}
-	}
-	if (_shownSession == session) {
-		_shownSession = nullptr;
-	}
-	if (_shown && _shown->showingFrom(session)) {
-		destroyLater(base::take(_shown));
 	}
 }
 
@@ -1260,6 +1270,7 @@ void Instance::showTonSite(
 	}
 	_tonSite = std::make_unique<TonSite>(_delegate, uri);
 	_tonSite->events() | rpl::on_next([=](Controller::Event event) {
+		Core::App().guardEnter();
 		using Type = Controller::Event::Type;
 		const auto lower = event.url.toLower();
 		const auto urlChecked = lower.startsWith("http://")
@@ -1419,7 +1430,9 @@ void Instance::exportRichMessageHtml(
 		const QString &basePath) {
 	const auto session = &controller->session();
 	const auto item = session->data().message(itemId);
-	if (basePath.isEmpty() || !item) {
+	if (basePath.isEmpty()
+		|| !item
+		|| !item->computeUnavailableReason().isEmpty()) {
 		return;
 	}
 	eraseSettledHtmlExports();
@@ -1437,7 +1450,9 @@ void Instance::exportRichMessageHtml(
 			const auto full = item->fullRichPage();
 			page = full ? full : item->richPage();
 		}
-		if (!item || !page) {
+		if (!item
+			|| !page
+			|| !item->computeUnavailableReason().isEmpty()) {
 			if (const auto strong = weak.get()) {
 				strong->showToast(tr::lng_export_html_failed(tr::now));
 			}
@@ -1498,6 +1513,9 @@ void Instance::showRichMessage(
 		QString initialFragment,
 		bool refresh) {
 	const auto session = &controller->session();
+	if (session->updates().simRestricted()) {
+		return;
+	}
 	const auto itemId = item->fullId();
 	const auto key = RichMessageKey(itemId);
 	if (refresh) {

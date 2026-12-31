@@ -38,6 +38,11 @@ struct SendOptions {
 	bool hideViaBot = false;
 	bool mediaSpoiler = false;
 	bool welcomeTemplate = false;
+	bool fromStickerSet = false;
+	bool skipComposerCleanup = false;
+	bool skipAiRewrite = false;
+	bool groupEphemeralFileReply = false;
+	std::optional<bool> groupEphemeralFileCommand;
 	crl::time ttlSeconds = 0;
 	SuggestOptions suggest;
 
@@ -60,11 +65,17 @@ struct SendAction {
 		not_null<Data::Thread*> thread,
 		SendOptions options = SendOptions());
 
+	[[nodiscard]] static SendAction FromOutsideChat(
+		not_null<Data::Thread*> thread,
+		SendOptions options = SendOptions());
+
 	not_null<History*> history;
 	SendOptions options;
 	FullReplyTo replyTo;
 	bool clearDraft = true;
 	bool generateLocal = true;
+	bool keepReply = false;
+	bool fromOutsideChat = false;
 	MsgId replaceMediaOf = 0;
 
 	[[nodiscard]] MTPInputReplyTo mtpReplyTo() const;
@@ -91,6 +102,8 @@ struct RemoteFileInfo {
 	bool forceFile = false;
 
 };
+
+struct AlbumOrder;
 
 struct VideoCoverEdit {
 	PhotoData *photo = nullptr;

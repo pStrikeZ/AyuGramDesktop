@@ -348,7 +348,7 @@ jobs:
             linux-ccache-lto-${{ inputs.enable_lto }}-
 
       - name: Pull upstream centos_env image
-        run: docker pull ghcr.io/telegramdesktop/tdesktop/centos_env@sha256:e5d454ea7e1ed05de63d0a46f5953ee0c44a5c82eca4d4094fd3565f1be83751
+        run: docker pull ghcr.io/telegramdesktop/tdesktop/centos_env@sha256:272d0ec58812bdb2c5ae92e564bf9b50b450d5096840b5abdfd21d469b13f5ae
 
       - name: Build Linux x64 binary and Flatpak bundle
         env:

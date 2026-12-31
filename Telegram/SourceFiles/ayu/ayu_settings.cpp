@@ -15,6 +15,7 @@
 #include "ayu/ayu_ui_settings.h"
 #include "ayu/ayu_worker.h"
 #include "core/application.h"
+#include "core/launcher.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
 #include "platform/platform_translate_provider.h"
@@ -78,6 +79,7 @@ bool gCollapseTopBarActions = false;
 rpl::event_stream<bool> gCollapseTopBarActionsUpdates;
 bool gComposeBarCustomLayout = false;
 bool gComposeBarHideSendWhenEmpty = true;
+bool gComposeBarSendAsInSendSlot = false;
 std::vector<QString> gComposeBarOrder;
 rpl::event_stream<> gComposeBarLayoutUpdates;
 std::vector<QString> gCustomFontFiles;
@@ -781,7 +783,7 @@ void AyuSettings::load() {
 		}
 	}
 
-	if (cGhost()) {
+	if (Core::Launcher::Instance().launchRequest().options.ghost) {
 		auto &ghost = AyuSettings::ghost();
 		ghost._sendReadMessages = false;
 		ghost._sendReadStories = false;
@@ -1609,6 +1611,7 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"collapseTopBarActions", gCollapseTopBarActions},
 		{"composeBarCustomLayout", gComposeBarCustomLayout},
 		{"composeBarHideSendWhenEmpty", gComposeBarHideSendWhenEmpty},
+		{"composeBarSendAsInSendSlot", gComposeBarSendAsInSendSlot},
 		{"composeBarOrder", gComposeBarOrder},
 		{"customFontFiles", gCustomFontFiles},
 		{"customFontFileWeights", gCustomFontFileWeights},
@@ -1745,6 +1748,7 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	gCollapseTopBarActions = ValueOr(j, "collapseTopBarActions", false);
 	gComposeBarCustomLayout = ValueOr(j, "composeBarCustomLayout", false);
 	gComposeBarHideSendWhenEmpty = ValueOr(j, "composeBarHideSendWhenEmpty", true);
+	gComposeBarSendAsInSendSlot = ValueOr(j, "composeBarSendAsInSendSlot", false);
 	gComposeBarOrder = ValueOr(j, "composeBarOrder", std::vector<QString>{});
 	gCustomFontFiles = ValueOr(j, "customFontFiles", std::vector<QString>{});
 	gCustomFontFileWeights = ValueOr(
@@ -2014,6 +2018,19 @@ void SetComposeBarHideSendWhenEmpty(bool enabled) {
 		return;
 	}
 	gComposeBarHideSendWhenEmpty = enabled;
+	AyuSettings::save();
+	gComposeBarLayoutUpdates.fire({});
+}
+
+bool ComposeBarSendAsInSendSlot() {
+	return gComposeBarSendAsInSendSlot;
+}
+
+void SetComposeBarSendAsInSendSlot(bool enabled) {
+	if (gComposeBarSendAsInSendSlot == enabled) {
+		return;
+	}
+	gComposeBarSendAsInSendSlot = enabled;
 	AyuSettings::save();
 	gComposeBarLayoutUpdates.fire({});
 }

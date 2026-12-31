@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_report.h"
 #include "history/view/history_view_cursor_state.h"
 #include "history/view/history_view_keyboard_text_selection.h"
+#include "history/view/history_view_link_preview.h"
 #include "history/view/history_view_top_bar_widget.h"
 #include "history/view/history_view_touch_scroll.h"
 #include "history/history_inner_widget_accessibility.h"
@@ -26,6 +27,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/userpic_view.h"
 
 #include <QtGui/QPainterPath>
+
+class QPainter;
 
 struct ClickContext;
 struct ClickHandlerContext;
@@ -53,6 +56,7 @@ class ReadMetricsTracker;
 struct PinnedId;
 struct SelectedQuote;
 class AboutView;
+class BotThreadButton;
 } // namespace HistoryView
 
 namespace HistoryView::Reactions {
@@ -144,7 +148,9 @@ public:
 	QAccessible::Role accessibilityChildSubItemRole() const override;
 	QString accessibilityChildSubItemName(
 		int row, int column) const override;
-	QString accessibilityChildSubItemValue(
+	QString accessibilityChildSubItemDescription(
+		int row, int column) const override;
+	QString accessibilityChildSubItemIdentifier(
 		int row, int column) const override;
 	bool accessibilityChildSupportsActions(int index) const override;
 	quintptr accessibilityChildIdentity(int index) const override;
@@ -272,6 +278,7 @@ public:
 	[[nodiscard]] int itemTop(const HistoryItem *item) const;
 	[[nodiscard]] int itemTop(const Element *view) const;
 	[[nodiscard]] Element *viewByItem(const HistoryItem *item) const;
+	[[nodiscard]] QRect elementViewport(not_null<const Element*> view) const;
 	bool scrollToElementLocalY(
 		not_null<const Element*> view,
 		int localTop);
@@ -338,6 +345,8 @@ private:
 	void applyAccessibilityFocus(int index, bool announceAlways);
 	[[nodiscard]] auto computeActiveColumns(int row) const
 		-> const std::vector<HistoryView::MessageSubItem> &;
+	[[nodiscard]] auto accessibilitySubItemAt(int row, int column) const
+		-> std::optional<HistoryView::MessageSubItem>;
 
 	void onTouchSelect();
 	void onTouchScrollTimer();
@@ -441,7 +450,7 @@ private:
 	void performDrag();
 
 	void paintEmpty(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		int width,
 		int height);
@@ -612,7 +621,6 @@ private:
 	std::shared_ptr<Ui::ChatTheme> _theme;
 
 	History *_migrated = nullptr;
-	HistoryView::ElementDelegate *_migratedElementDelegate = nullptr;
 	int _contentWidth = 0;
 	int _historyMarginTop = 0;
 	int _historyMarginBottom = 0;
@@ -632,6 +640,7 @@ private:
 	int _prependAnchorDateHeight = 0;
 
 	std::unique_ptr<HistoryView::AboutView> _aboutView;
+	std::unique_ptr<HistoryView::BotThreadButton> _botThreadButton;
 	std::unique_ptr<HistoryView::EmptyPainter> _emptyPainter;
 	std::unique_ptr<HistoryView::TranslateTracker> _translateTracker;
 	std::unique_ptr<HistoryView::ReadMetricsTracker> _readMetricsTracker;
@@ -669,6 +678,7 @@ private:
 	std::unique_ptr<HistoryView::ReplyButton::Manager> _replyButtonManager;
 	HistoryItem *_pinnedItem = nullptr;
 
+	HistoryView::LinkPreview _linkPreview;
 	MouseAction _mouseAction = MouseAction::None;
 	TextSelectType _mouseSelectType = TextSelectType::Letters;
 	QPoint _dragStartPosition;

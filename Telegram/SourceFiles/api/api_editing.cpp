@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_editing.h"
 
+#include "api/api_album_order.h"
 #include "api/api_media.h"
 #include "api/api_text_entities.h"
 #include "apiwrap.h"
@@ -16,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/business/data_shortcut_messages.h"
 #include "data/components/scheduled_messages.h"
 #include "data/components/welcome_messages.h"
+#include "data/data_document.h"
 #include "data/data_file_origin.h"
 #include "data/data_histories.h"
 #include "data/data_saved_sublist.h"
@@ -100,14 +102,6 @@ constexpr auto ErrorWithoutId
 			: emptyFlag);
 }
 
-[[nodiscard]] MsgId EditMessageRequestId(not_null<HistoryItem*> item) {
-	return item->isScheduled()
-		? item->history()->session().scheduledMessages().lookupId(item)
-		: item->isBusinessShortcut()
-		? item->history()->session().data().shortcutMessages().lookupId(item)
-		: item->id;
-}
-
 template <typename DoneCallback, typename FailCallback>
 mtpRequestId SuggestMessage(
 		not_null<HistoryItem*> item,
@@ -126,6 +120,7 @@ mtpRequestId SuggestMessage(
 		? item->savedSublist()
 		: (Data::Thread*)item->history();
 	auto action = SendAction(thread, options);
+	action.options.skipComposerCleanup = true;
 	action.replyTo = FullReplyTo{
 		.messageId = item->fullId(),
 		.monoforumPeerId = (item->history()->amMonoforumAdmin()
@@ -212,6 +207,7 @@ mtpRequestId SuggestMedia(
 		ReplyToForMTP(item->history(), replyTo),
 		inputMedia.value_or(Data::WebPageForMTP(webpage, text.isEmpty())),
 		MTP_string(text),
+		MTPVector<MTPTranscriptionTimestamp>(), // transcription_timestamps
 		MTP_long(randomId),
 		MTPReplyMarkup(),
 		sentEntities,
@@ -308,7 +304,8 @@ mtpRequestId EditMessage(
 		SendOptions options,
 		DoneCallback &&done,
 		FailCallback &&fail,
-		std::optional<MTPInputMedia> inputMedia = std::nullopt) {
+		std::optional<MTPInputMedia> inputMedia = std::nullopt,
+		bool editCaption = true) {
 	if (item->computeSuggestionActions()
 		== SuggestionActions::AcceptAndDecline) {
 		return SuggestMessageOrMedia(
@@ -343,7 +340,7 @@ mtpRequestId EditMessage(
 		sentEntities,
 		webpage,
 		options,
-		(!text.isEmpty() || media),
+		(editCaption && (!text.isEmpty() || media)),
 		((media && inputMedia.has_value())
 			|| (!webpage.removed && !webpage.url.isEmpty())),
 		false);
@@ -354,6 +351,7 @@ mtpRequestId EditMessage(
 		item->history()->peer->input(),
 		MTP_int(id),
 		MTP_string(text),
+		MTPVector<MTPTranscriptionTimestamp>(), // transcription_timestamps
 		inputMedia.value_or(Data::WebPageForMTP(webpage, text.isEmpty())),
 		MTPReplyMarkup(),
 		sentEntities,
@@ -456,6 +454,14 @@ void EditMessageWithUploadedMedia(
 
 } // namespace
 
+MsgId EditMessageRequestId(not_null<HistoryItem*> item) {
+	return item->isScheduled()
+		? item->history()->session().scheduledMessages().lookupId(item)
+		: item->isBusinessShortcut()
+		? item->history()->session().data().shortcutMessages().lookupId(item)
+		: item->id;
+}
+
 void RescheduleMessage(
 		not_null<HistoryItem*> item,
 		SendOptions options) {
@@ -553,6 +559,28 @@ mtpRequestId EditCaption(
 		fail);
 }
 
+mtpRequestId EditAlbumMedia(
+		not_null<HistoryItem*> item,
+		const TextWithEntities *caption,
+		SendOptions options,
+		MTPInputMedia media,
+		Fn<void()> done,
+		Fn<void(const QString &)> fail) {
+	const auto applyDone = [=](Fn<void()> apply) {
+		apply();
+		done();
+	};
+	return EditMessage(
+		item,
+		caption ? *caption : tr::marked(),
+		{},
+		options,
+		applyDone,
+		fail,
+		std::move(media),
+		caption != nullptr);
+}
+
 mtpRequestId EditTextMessage(
 		not_null<HistoryItem*> item,
 		const TextWithEntities &caption,
@@ -560,8 +588,7 @@ mtpRequestId EditTextMessage(
 		SendOptions options,
 		Fn<void(mtpRequestId requestId)> done,
 		Fn<void(const QString &error, mtpRequestId requestId)> fail,
-		bool spoilered,
-		VideoCoverEdit videoCover) {
+		MediaEdit edit) {
 	if (CommentRelay::TryRelayEditMessage(
 			item,
 			caption,
@@ -570,6 +597,18 @@ mtpRequestId EditTextMessage(
 			done,
 			fail)) {
 		return 0;
+	}
+	const auto &[spoilered, videoCover, albumOrder, gif] = edit;
+	if (albumOrder && albumOrder->changed()) {
+		return ApplyAlbumOrder(
+			item,
+			caption,
+			options,
+			spoilered,
+			videoCover,
+			albumOrder,
+			done,
+			fail);
 	}
 	if (item->isWelcomeTemplate()) {
 		const auto history = item->history();
@@ -599,12 +638,17 @@ mtpRequestId EditTextMessage(
 		&& (videoCover.photo
 			? (videoCover.photo != media->videoCover())
 			: (videoCover.cleared && media->videoCover() != nullptr));
-	if (spoilerChanged || coverChanged) {
+	if (media && (gif || spoilerChanged || coverChanged)) {
 		auto takeInputMedia = Fn<std::optional<MTPInputMedia>()>(nullptr);
 		auto takeFileReference = Fn<QByteArray()>(nullptr);
 		auto refreshCover = Fn<void(Fn<void(PhotoData*)>)>(nullptr);
 		const auto ttlSeconds = media->ttlSeconds();
-		if (const auto photo = media->photo()) {
+		if (gif) {
+			takeInputMedia = [=] {
+				return PrepareExistingDocument(gif, spoilered);
+			};
+			takeFileReference = [=] { return gif->fileReference(); };
+		} else if (const auto photo = media->photo()) {
 			using Flag = MTPDinputMediaPhoto::Flag;
 			const auto flags = Flag()
 				| (ttlSeconds ? Flag::f_ttl_seconds : Flag())
@@ -637,8 +681,8 @@ mtpRequestId EditTextMessage(
 					(*cover
 						? (*cover)->mtpInput()
 						: MTPInputPhoto()),
-					MTP_int(ttlSeconds),
 					MTP_int(videoTimestamp),
+					MTP_int(ttlSeconds),
 					MTPstring()); // query
 			};
 			takeFileReference = [=] {
@@ -658,9 +702,6 @@ mtpRequestId EditTextMessage(
 			}
 		}
 
-		const auto usedFileReference = takeFileReference
-			? takeFileReference()
-			: QByteArray();
 		const auto coverRefreshed = std::make_shared<bool>(false);
 		const auto origin = item->fullId();
 		const auto session = &item->history()->session();
@@ -675,27 +716,32 @@ mtpRequestId EditTextMessage(
 				}
 				return originalRequestId;
 			}
+			const auto usedFileReference = takeFileReference
+				? takeFileReference()
+				: QByteArray();
 			const auto handleReference = [=](
 					const QString &error,
 					mtpRequestId requestId) {
+				const auto operationId = originalRequestId
+					? originalRequestId
+					: requestId;
 				if (!error.startsWith(u"FILE_REFERENCE_"_q)) {
-					fail(error, requestId);
+					fail(error, operationId);
 					return;
 				}
 				const auto retryOrFail = [=] {
 					if (takeFileReference
 						&& (takeFileReference() != usedFileReference)) {
-						repeatRequest(
-							repeatRequest,
-							originalRequestId
-								? originalRequestId
-								: requestId);
+						repeatRequest(repeatRequest, operationId);
 					} else {
-						fail(error, requestId);
+						fail(error, operationId);
 					}
 				};
 				const auto refreshOrigin = [=] {
-					api->refreshFileReference(origin, [=](const auto &) {
+					const auto source = gif
+						? gif->stickerOrGifOrigin()
+						: Data::FileOrigin(origin);
+					api->refreshFileReference(source, [=](const auto &) {
 						retryOrFail();
 					});
 				};
@@ -803,6 +849,7 @@ mtpRequestId EditRichMessage(
 			item->history()->peer->input(),
 			MTP_int(id),
 			MTPstring(),
+			MTPVector<MTPTranscriptionTimestamp>(), // transcription_timestamps
 			MTPInputMedia(),
 			MTPReplyMarkup(),
 			sentEntities,

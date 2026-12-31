@@ -34,6 +34,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/item_text_options.h"
 #include "ui/painter.h"
 #include "ui/power_saving.h"
+#include "ui/rect.h"
 
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
@@ -249,7 +250,7 @@ bool Media::hasPurchasedTag() const {
 }
 
 void Media::drawPurchasedTag(
-		Painter &p,
+		QPainter &p,
 		QRect outer,
 		const PaintContext &context) const {
 	const auto purchased = parent()->enforcePurchasedTag();
@@ -302,11 +303,18 @@ void Media::drawPurchasedTag(
 	});
 }
 
+bool Media::tooNarrowToPaint() const {
+	return width() < rect::m::sum::h(_parent->bubblePadding()) + 1;
+}
+
 void Media::fillImageShadow(
 		QPainter &p,
 		QRect rect,
 		Ui::BubbleRounding rounding,
 		const PaintContext &context) const {
+	if (_parent->bubbleless()) {
+		return;
+	}
 	const auto sti = context.imageStyle();
 	auto corners = Ui::CornersPixmaps();
 	const auto choose = [&](int index) -> QPixmap {
@@ -380,7 +388,7 @@ void Media::fillImageSpoiler(
 }
 
 void Media::drawSpoilerTag(
-		Painter &p,
+		QPainter &p,
 		not_null<MediaSpoiler*> spoiler,
 		std::unique_ptr<MediaSpoilerTag> &tag,
 		QRect rthumb,
@@ -442,7 +450,7 @@ void Media::drawSpoilerTag(
 			QImage::Format_ARGB32_Premultiplied);
 		cache.setDevicePixelRatio(ratio);
 		cache.fill(Qt::black);
-		auto p = Painter(&cache);
+		auto p = QPainter(&cache);
 		auto hq = PainterHighQualityEnabler(p);
 		p.drawImage(
 			QRect(
@@ -453,7 +461,6 @@ void Media::drawSpoilerTag(
 			bg);
 		p.fillRect(QRect(QPoint(), size), darken);
 		p.setPen(fg);
-		p.setTextPalette(st->priceTagTextPalette());
 		if (iconSkip) {
 			st::mediaMenuIconStealth.paint(
 				p,
@@ -462,7 +469,13 @@ void Media::drawSpoilerTag(
 				size.width(),
 				fg);
 		}
-		text.draw(p, iconSkip - outer.x(), -outer.y(), width);
+		text.draw(
+			p,
+			{
+				.position = { iconSkip - outer.x(), -outer.y() },
+				.availableWidth = width,
+				.palette = &st->priceTagTextPalette(),
+			});
 		p.end();
 
 		tag->darken = darken;
@@ -573,8 +586,7 @@ Ui::Text::String Media::createCaption(not_null<HistoryItem*> item) const {
 		return {};
 	}
 	const auto minResizeWidth = st::minPhotoSize
-		- st::msgPadding.left()
-		- st::msgPadding.right();
+		- rect::m::sum::h(_parent->bubblePadding());
 	auto result = Ui::Text::String(minResizeWidth);
 	const auto context = Core::TextContext({
 		.session = &history()->session(),
@@ -640,6 +652,9 @@ TextState Media::getStateGrouped(
 
 Ui::BubbleRounding Media::adjustedBubbleRounding(RectParts square) const {
 	auto result = bubbleRounding();
+	if (_parent->bubbleless()) {
+		return result;
+	}
 	using Corner = Ui::BubbleCornerRounding;
 	if (AyuSettings::getInstance().removeMessageTail()) {
 		if (result.bottomLeft == Corner::Tail) {

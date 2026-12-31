@@ -691,6 +691,17 @@ void BuildComposeBarContent(SectionBuilder &builder) {
 			AyuModSettings::SetComposeBarHideSendWhenEmpty(v);
 		}, hideEmptyBtn->lifetime());
 	}
+	const auto sendAsSlotBtn = builder.addButton({
+		.id = u"ayu/mod_compose_bar_send_as_in_send"_q,
+		.title = tr::ayu_ModComposeBarSendAsInSendSlot(),
+		.st = &st::settingsButtonNoIcon,
+		.toggled = rpl::single(AyuModSettings::ComposeBarSendAsInSendSlot()),
+	});
+	if (sendAsSlotBtn) {
+		sendAsSlotBtn->toggledValue() | rpl::on_next([](bool v) {
+			AyuModSettings::SetComposeBarSendAsInSendSlot(v);
+		}, sendAsSlotBtn->lifetime());
+	}
 	builder.addSkip();
 	builder.addDividerText(tr::ayu_ModComposeBarAbout());
 	builder.addSkip();

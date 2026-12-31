@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/object_ptr.h"
 #include "base/timer.h"
+#include "base/weak_ptr.h"
+#include "ui/controls/warning_tooltip.h"
 #include "window/section_memento.h"
 #include "window/section_widget.h"
 
@@ -50,6 +52,10 @@ public:
 		not_null<Window::SessionController*> controller);
 	~NewsSection();
 
+	[[nodiscard]] Fn<void()> startSettingsVisit();
+	void showSettingsSaved();
+	void reloadAdded();
+
 	bool showInternal(
 		not_null<Window::SectionMemento*> memento,
 		const Window::SectionShow &params) override;
@@ -78,20 +84,27 @@ private:
 
 	static constexpr auto kTabsCount = 2;
 
+	static void UpdateListVisibleArea(const List &list);
+	static void SetupNewPostsButton(const List &tab);
+
 	void setupList(int index, Api::NewsFeedType type);
+	[[nodiscard]] List createTab(
+		not_null<Ui::ElasticScroll*> scroll,
+		Api::NewsFeedType type);
 	[[nodiscard]] List createList(
 		not_null<Ui::ElasticScroll*> scroll,
 		Api::NewsFeedType type,
 		int topSkip = 0);
 	void setupSearch();
+	void keepForYou();
 	void showTab(int index);
 	void updateSearchQuery(const QString &query);
 	void sendSearch();
 	void updateSearchVisibility();
 	void updateControlsGeometry();
-	void updateListVisibleArea(const List &list);
 	void closeSearch();
 	void requestClose();
+	void retireSettingsSaved();
 
 	const object_ptr<TopBar> _topBar;
 	const object_ptr<Ui::SlidingTabs> _body;
@@ -101,7 +114,10 @@ private:
 	List _results;
 	QString _searchQuery;
 	base::Timer _searchTimer;
+	Ui::WarningTooltip _settingsSaved;
+	base::has_weak_ptr _settingsSavedGuard;
 	int _active = 0;
+	bool _settingsSavedPending = false;
 	rpl::lifetime _protection;
 
 };

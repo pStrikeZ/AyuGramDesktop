@@ -316,7 +316,8 @@ public:
 
 	[[nodiscard]] static ChatRestrictionsInfo KickedRestrictedRights(
 		not_null<PeerData*> participant);
-	static constexpr auto kRestrictUntilForever = TimeId(INT_MAX);
+	static constexpr auto kRestrictUntilForever
+		= std::numeric_limits<TimeId>::max();
 	[[nodiscard]] static bool IsRestrictedForever(TimeId until) {
 		return !until || (until == kRestrictUntilForever);
 	}
@@ -597,6 +598,9 @@ public:
 	[[nodiscard]] int levelHint() const;
 	void updateLevelHint(int levelHint);
 
+	[[nodiscard]] MsgId pinnedMsgIdHint() const;
+	void updatePinnedMsgIdHint(MsgId pinnedMsgIdHint);
+
 	[[nodiscard]] TimeId subscriptionUntilDate() const;
 	void updateSubscriptionUntilDate(TimeId subscriptionUntilDate);
 
@@ -632,6 +636,7 @@ private:
 
 	std::vector<UserId> _recentRequesters;
 	MsgId _availableMinId = 0;
+	MsgId _pinnedMsgIdHint = 0;
 
 	uint64 _accessHash = 0;
 

@@ -199,6 +199,7 @@ menuIconOrderPrice: icon {{ "menu/order_price", menuIconColor }};
 menuIconOrderDate: icon {{ "menu/order_date", menuIconColor }};
 menuIconOrderNumber: icon {{ "menu/order_number", menuIconColor }};
 menuIconAdd: icon {{ "menu/add", menuIconColor }};
+menuIconStickerCreateActive: icon {{ "menu/sticker_add", windowActiveTextFg }};
 menuIconStickerCreate: icon {{ "menu/sticker_add", menuIconColor }};
 menuIconStickerAdd: icon {{ "menu/sticker_select", menuIconColor }};
 menuIconRatingGifts: icon {{ "menu/rating_gifts-24x24", menuIconColor }};
@@ -225,7 +226,7 @@ menuIconPendingRequests: icon {{ "menu/pending_requests-24x24", menuIconColor }}
 menuIconRemovedUsers: icon {{ "menu/removed_users-24x24", menuIconColor }};
 menuIconWelcomeMessage: icon {{ "menu/welcome_message-24x24", menuIconColor }};
 menuIconStar: icon {{ "menu/star", menuIconColor }};
-menuIconGrams: icon {{ "payments/ton_emoji-18x18", menuIconColor, point(3px, 2px) }};
+menuIconGrams: icon {{ "menu/wallet-24x24", menuIconColor }};
 menuIconFragment: icon {{ "fragment", menuIconColor }};
 
 menuIconTTL: icon {{ "menu/auto_delete", menuIconColor }};

@@ -847,7 +847,7 @@ def stage_qt(ctx: CrossCtx):
 
 def stage_tg_owt(ctx: CrossCtx):
     d = ctx.libs_dir / 'tg_owt'
-    clone_or_reset(d, 'https://github.com/desktop-app/tg_owt.git', ref='a9aea5d1b0bb02a9646941906d671186e9b8bace', recursive=True)
+    clone_or_reset(d, 'https://github.com/desktop-app/tg_owt.git', ref='6ead2b16525ec47a88c5fabce5169c5267577df7', recursive=True)
     b = d / 'out' / 'Release'
     run([
         'cmake', '-S', str(d), '-B', str(b),
@@ -862,6 +862,7 @@ def stage_tg_owt(ctx: CrossCtx):
         f'-DTG_OWT_LIBVPX_INCLUDE_PATH={ctx.local_dir}/include',
         f'-DTG_OWT_OPENH264_INCLUDE_PATH={ctx.local_dir}/include',
         f'-DTG_OWT_FFMPEG_INCLUDE_PATH={ctx.libs_dir}/ffmpeg',
+        f'-DTG_OWT_DAV1D_INCLUDE_PATH={ctx.local_dir}/include',
     ])
     run(['cmake', '--build', str(b), '--parallel', str(JOBS_HEAVY)])
 

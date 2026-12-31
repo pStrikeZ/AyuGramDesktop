@@ -12,12 +12,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/spellchecker_locale_ids.h"
 #include "history/view/history_view_quick_action.h"
 #include "lang/lang_keys.h"
+#include "lang/translate_target.h"
 #include "platform/platform_notifications_manager.h"
 #include "spellcheck/spellcheck_types.h"
 #include "storage/serialize_common.h"
 #include "ui/gl/gl_detection.h"
 #include "ui/widgets/fields/input_field.h"
-#include "webrtc/webrtc_create_adm.h"
 #include "webrtc/webrtc_device_common.h"
 #include "window/section_widget.h"
 
@@ -32,6 +32,7 @@ constexpr auto kInitialVideoQuality = 480; // Start with SD.
 constexpr auto kMinIvZoom = 25;
 constexpr auto kMaxIvZoom = 400;
 constexpr auto kLanguageCodesFormat = qint32(1);
+constexpr auto kPlainModePref = "plain_mode"_cs;
 
 [[nodiscard]] QString SerializeLanguage(QLocale::Language language) {
 	return (language > QLocale::C)
@@ -1407,6 +1408,7 @@ void Settings::addFromSerialized(
 	}
 	_suggestAnimatedEmoji = (suggestAnimatedEmoji == 1);
 	_cornerReply = (cornerReply == 1);
+	_plainMode = readPref<bool>(kPlainModePref);
 	_cornerReaction = (cornerReaction == 1);
 	_pullToNextChannel = (pullToNextChannel == 1);
 	{
@@ -1444,29 +1446,33 @@ void Settings::addFromSerialized(
 	}
 	_rememberedDeleteMessageOnlyForYou = (rememberedDeleteMessageOnlyForYou == 1);
 	_translateChatEnabled = (translateChatEnabled == 1);
+	auto decodedTranslateTo = 0;
 	if (languageCodesFormat == kLanguageCodesFormat) {
 		if (!translateToCode.isEmpty()) {
 			const auto language = QLocale::codeToLanguage(translateToCode);
 			if (language <= QLocale::C) {
 				LOG(("Translate Settings: Skipping unknown language code: %1"
 					).arg(translateToCode));
-				_translateToRaw = 0;
 			} else {
-				_translateToRaw = int(language);
+				decodedTranslateTo = int(language);
 			}
-		} else {
-			_translateToRaw = 0;
 		}
 	} else {
-		const auto recovered = Spellchecker::RecoverLangIdFromSerialized(
+		decodedTranslateTo = Spellchecker::RecoverLangIdFromSerialized(
 			translateToRaw,
 			Spellchecker::LangIdSchemeForAppVersion(writerVersion));
-		if (translateToRaw && !recovered) {
+		if (translateToRaw && !decodedTranslateTo) {
 			LOG(("Translate Settings: Dropped unknown target language: %1"
 				).arg(translateToRaw));
 		}
-		_translateToRaw = recovered;
 	}
+	// Older pickers offered Gusii and Teso rows that translated to gu and te.
+	if (decodedTranslateTo == int(QLocale::Gusii)) {
+		decodedTranslateTo = int(QLocale::Gujarati);
+	} else if (decodedTranslateTo == int(QLocale::Teso)) {
+		decodedTranslateTo = int(QLocale::Telugu);
+	}
+	_translateToRaw = decodedTranslateTo;
 	_windowTitleContent = WindowTitleContent{
 		.hideChatName = (hideChatName == 1),
 		.hideAccountName = (hideAccountName == 1),
@@ -1591,6 +1597,14 @@ void Settings::writePrefImpl<QByteArray>(
 		std::string_view key,
 		QByteArray value) {
 	writePrefGeneric(key, value);
+}
+
+void Settings::setPlainMode(bool value) {
+	if (_plainMode.current() == value) {
+		return;
+	}
+	_plainMode = value;
+	writePref<bool>(kPlainModePref, value);
 }
 
 QString Settings::getSoundPath(const QString &key) const {
@@ -1852,6 +1866,7 @@ void Settings::setLegacyEmojiVariants(QMap<QString, int> data) {
 
 void Settings::resetOnLastLogout() {
 	_adaptiveForWide = true;
+	_plainMode = false;
 	_moderateModeEnabled = false;
 
 	_songVolume = kDefaultVolume;
@@ -1930,9 +1945,13 @@ void Settings::resetOnLastLogout() {
 	_storiesClickTooltipHidden = false;
 	_ttlVoiceClickTooltipHidden = false;
 	const auto srDisabled = readPref<bool>(kScreenReaderModeDisabledKey);
+	const auto translateChosen = readPref<bool>(kTranslateButtonChosenKey);
 	_prefs.clear();
 	if (srDisabled) {
 		writePref<bool>(kScreenReaderModeDisabledKey, true);
+	}
+	if (translateChosen) {
+		writePref<bool>(kTranslateButtonChosenKey, true);
 	}
 	_ivZoom = 0;
 	_recordVideoMessages = false;
@@ -2057,23 +2076,27 @@ rpl::producer<bool> Settings::translateChatEnabledValue() const {
 	return list.empty() ? DefaultSkipLanguages() : list;
 }
 
+[[nodiscard]] LanguageId EffectiveTranslateTo(int raw) {
+	if (raw) {
+		return { QLocale::Language(raw) };
+	}
+	const auto result = DefaultSkipLanguages().front();
+	return Ui::HasTranslationTargetCode(result)
+		? result
+		: LanguageId{ QLocale::English };
+}
+
 void Settings::setTranslateTo(LanguageId id) {
 	_translateToRaw = int(id.value);
 }
 
 LanguageId Settings::translateTo() const {
-	if (const auto raw = _translateToRaw.current()) {
-		return { QLocale::Language(raw) };
-	}
-	return DefaultSkipLanguages().front();
+	return EffectiveTranslateTo(_translateToRaw.current());
 }
 
 rpl::producer<LanguageId> Settings::translateToValue() const {
-	return _translateToRaw.value() | rpl::map([=](int raw) {
-		return raw
-			? LanguageId{ QLocale::Language(raw) }
-			: DefaultSkipLanguages().front();
-	}) | rpl::distinct_until_changed();
+	return _translateToRaw.value(
+	) | rpl::map(EffectiveTranslateTo) | rpl::distinct_until_changed();
 }
 
 void Settings::setSkipTranslationLanguages(

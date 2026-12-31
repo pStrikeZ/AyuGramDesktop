@@ -52,6 +52,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item_reply_markup.h"
 #include "info/bot/starref/info_bot_starref_common.h" // MakePeerBubbleButton
 #include "info/profile/info_profile_values.h"
+#include "inline_bots/bot_emoji_status_access.h"
 #include "inline_bots/inline_bot_confirm_prepared.h"
 #include "inline_bots/inline_bot_downloads.h"
 #include "inline_bots/inline_bot_result.h"
@@ -59,6 +60,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "iv/editor/iv_editor_session.h"
 #include "iv/iv_instance.h"
 #include "lang/lang_keys.h"
+#include "main/main_account.h"
 #include "main/main_app_config.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
@@ -85,7 +87,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/popup_menu.h"
 #include "ui/basic_click_handlers.h"
 #include "ui/delayed_activation.h"
-#include "ui/painter.h"
 #include "ui/ui_utility.h"
 #include "ui/vertical_list.h"
 #include "wallet/wallet_panel.h"
@@ -107,6 +108,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_wallet.h"
 
 #include <QSvgRenderer>
+#include <QtGui/QPainter>
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
@@ -164,7 +166,7 @@ constexpr auto kPopularAppBotsLimit = 100;
 		QImage::Format_ARGB32_Premultiplied);
 	image.setDevicePixelRatio(ratio);
 	image.fill(Qt::transparent);
-	auto painter = Painter(&image);
+	auto painter = QPainter(&image);
 	emoji.paint(painter, Ui::Text::CustomEmoji::Context{
 		.textColor = textColor,
 		.size = QSize(size, size),
@@ -520,7 +522,7 @@ void FillBotUsepic(
 	}, title->lifetime());
 	if (icon) {
 		title->paintRequest() | rpl::on_next([=] {
-			auto p = Painter(title);
+			auto p = QPainter(title);
 			p.fillRect(title->rect(), Qt::transparent);
 			const auto x = std::min(
 				titleLabel->textMaxWidth() + st::lineWidth,
@@ -723,7 +725,7 @@ private:
 	int contentHeight() const override;
 
 	void prepare();
-	void paint(Painter &p);
+	void paint(QPainter &p);
 
 	const std::shared_ptr<Ui::Show> _show;
 	const style::Menu &_st;
@@ -762,7 +764,7 @@ BotAction::BotAction(
 
 	paintRequest(
 	) | rpl::on_next([=] {
-		Painter p(this);
+		auto p = QPainter(this);
 		paint(p);
 	}, lifetime());
 
@@ -770,7 +772,7 @@ BotAction::BotAction(
 	prepare();
 }
 
-void BotAction::paint(Painter &p) {
+void BotAction::paint(QPainter &p) {
 	const auto selected = isSelected();
 	if (selected && _st.itemBgOver->c.alpha() < 255) {
 		p.fillRect(0, 0, width(), _height, _st.itemBg);
@@ -987,7 +989,7 @@ WebViewSource WebViewInstance::source() const {
 }
 
 void WebViewInstance::activate() {
-	if (_panel) {
+	if (_panel && !_vulnerableWebViewRefused) {
 		_panel->requestActivate();
 	} else {
 		PendingActivation = this;
@@ -1015,6 +1017,9 @@ void WebViewInstance::requestFullBot() {
 }
 
 void WebViewInstance::resolve() {
+	if (warnVulnerableWebView()) {
+		return;
+	}
 	requestFullBot();
 	v::match(_source, [&](WebViewSourceButton data) {
 		confirmOpen([=] {
@@ -1127,9 +1132,7 @@ void WebViewInstance::resolveApp(
 		const auto done = crl::guard(this, [=](Result value, auto) {
 			if (value == Result::Cancelled) {
 				close();
-			} else if (value != Result::Unsupported) {
-				requestApp(true);
-			} else if (confirm) {
+			} else if (value == Result::Unsupported && confirm) {
 				confirmAppOpen(writeAccess, [=](bool allowWrite) {
 					requestApp(allowWrite);
 				}, forceConfirmation);
@@ -1187,7 +1190,7 @@ void WebViewInstance::confirmAppOpen(
 		|| (!forceConfirmation
 			&& (_bot->isVerified()
 				|| _session->local().isPeerTrustedOpenWebView(_bot->id)))) {
-		done(writeAccess);
+		done(false);
 		return;
 	}
 	_parentShow->show(Box([=](not_null<Ui::GenericBox*> box) {
@@ -1434,6 +1437,7 @@ void WebViewInstance::maybeChooseAndRequestButton(PeerTypes supported) {
 	const auto bot = _bot;
 	const auto button = _button;
 	const auto weak = _context.controller;
+	const auto confirmed = _vulnerableWebViewConfirmed;
 	const auto done = [=](not_null<Data::Thread*> thread) {
 		if (const auto controller = WindowForThread(weak, thread)) {
 			thread->session().attachWebView().open({
@@ -1441,6 +1445,7 @@ void WebViewInstance::maybeChooseAndRequestButton(PeerTypes supported) {
 				.context = {
 					.controller = controller,
 					.action = Api::SendAction(thread),
+					.maySkipVulnerableWarning = confirmed,
 				},
 				.button = button,
 				.source = InlineBots::WebViewSourceLinkAttachMenu{
@@ -1515,14 +1520,11 @@ void WebViewInstance::show(ShowArgs &&args) {
 		.allowClipboardRead = allowClipboardRead,
 		.downloadsProgress = downloads->progress(_bot),
 	});
-	started(args.result.queryId);
-
-	if (const auto strong = PendingActivation.get()) {
-		if (strong == this) {
-			PendingActivation = nullptr;
-			_panel->requestActivate();
-		}
+	if (_vulnerableWebViewRefused) {
+		return;
 	}
+	started(args.result.queryId);
+	applyPendingActivation();
 }
 
 void WebViewInstance::showGame() {
@@ -1542,9 +1544,60 @@ void WebViewInstance::showGame() {
 		.delegate = static_cast<Ui::BotWebView::Delegate*>(this),
 		.menuButtons = Ui::BotWebView::MenuButton::ShareGame,
 	});
+	if (_vulnerableWebViewRefused) {
+		return;
+	}
+	applyPendingActivation();
+}
+
+void WebViewInstance::applyPendingActivation() {
+	if (PendingActivation.get() == this) {
+		PendingActivation = nullptr;
+		_panel->requestActivate();
+	}
+}
+
+bool WebViewInstance::vulnerableWebViewAllowed() const {
+	return _vulnerableWebViewConfirmed
+		|| _context.maySkipVulnerableWarning
+		|| _bot->isVerified();
+}
+
+bool WebViewInstance::warnVulnerableWebView() {
+	if (vulnerableWebViewAllowed() || !Webview::KnownVulnerable()) {
+		return false;
+	}
+	const auto confirmed = [=](Fn<void()> close) {
+		_vulnerableWebViewConfirmed = true;
+		close();
+		resolve();
+	};
+	const auto cancelled = [=](Fn<void()> close) {
+		botClose();
+		close();
+	};
+	_parentShow->show(Box([=](not_null<Ui::GenericBox*> box) {
+		FillBotUsepic(box, _bot, _context.controller);
+		Ui::ConfirmBox(
+			box,
+			{
+				.text = tr::lng_bot_webview_vulnerable_text(
+					tr::now,
+					lt_bot,
+					tr::bold('@' + _bot->username()),
+					tr::rich),
+				.confirmed = crl::guard(this, confirmed),
+				.cancelled = crl::guard(this, cancelled),
+				.confirmText = tr::lng_continue(),
+				.confirmStyle = &st::attentionBoxButton,
+				.title = tr::lng_bot_webview_vulnerable_title(),
+			});
+	}));
+	return true;
 }
 
 void WebViewInstance::close() {
+	Core::App().guardEnter();
 	_session->attachWebView().close(this);
 }
 
@@ -1644,22 +1697,28 @@ bool WebViewInstance::botHandleLocalUri(QString uri, bool keepOpen) {
 		return false;
 	}
 	const auto open = crl::guard(this, [=] {
-		const auto bot = _bot;
+		const auto session = _session.get();
 		const auto context = std::make_shared<WebViewContext>(_context);
+		const auto show = keepOpen ? uiShow() : nullptr;
+		Core::App().guardEnter();
 		if (!keepOpen) {
 			botClose();
 		}
-		crl::on_main([=] {
-			if (bot->session().windows().empty()) {
-				Core::App().domain().activate(&bot->session().account());
+		crl::on_main(session, [=] {
+			if (session->account().maybeSession() != session) {
+				return;
 			}
-			const auto window = !bot->session().windows().empty()
-				? bot->session().windows().front().get()
+			if (session->windows().empty()) {
+				Core::App().domain().activate(&session->account());
+			}
+			const auto window = !session->windows().empty()
+				? session->windows().front().get()
 				: nullptr;
 			context->controller = window;
 			const auto variant = QVariant::fromValue(ClickHandlerContext{
 				.sessionWindow = window,
 				.botWebviewContext = context,
+				.show = show,
 			});
 			UrlClickHandler::Open(local, variant);
 		});
@@ -1742,7 +1801,6 @@ void WebViewInstance::botHandleMenuButton(
 		if (!bot->session().windows().empty()) {
 			const auto window = bot->session().windows().front();
 			window->showPeerHistory(bot);
-			window->window().activate();
 		}
 		break;
 	case Button::RemoveFromMenu:
@@ -1826,6 +1884,7 @@ bool WebViewInstance::botValidateExternalLink(QString uri) {
 }
 
 void WebViewInstance::botOpenIvLink(QString uri) {
+	Core::App().guardEnter();
 	const auto window = _context.controller.get();
 	if (window) {
 		Core::App().iv().openWithIvPreferred(window, uri);
@@ -1924,26 +1983,21 @@ void WebViewInstance::botStorageClear() {
 
 void WebViewInstance::botRequestEmojiStatusAccess(
 		Fn<void(bool allowed)> callback) {
-	if (_bot->botInfo->canManageEmojiStatus) {
+	if (!_bot->botInfo || _bot->botInfo->emojiStatusAccessPending) {
+		callback(false);
+	} else if (_bot->botInfo->canManageEmojiStatus) {
 		callback(true);
 	} else if (const auto panel = _panel.get()) {
 		const auto bot = _bot;
-		panel->showBox(Box(ConfirmEmojiStatusAccessBox, bot, [=](bool ok) {
-			if (!ok) {
+		const auto parent = QPointer<QWidget>(panel->toastParent());
+		const auto confirmed = [=](bool ok) {
+			if (ok) {
+				GrantEmojiStatusAccess(bot, parent, callback);
+			} else {
 				callback(false);
-				return;
 			}
-			const auto session = &bot->session();
-			bot->botInfo->canManageEmojiStatus = true;
-			session->api().request(MTPbots_ToggleUserEmojiStatusPermission(
-				bot->inputUser(),
-				MTP_bool(true)
-			)).done([=] {
-				callback(true);
-			}).fail([=] {
-				callback(false);
-			}).send();
-		}));
+		};
+		panel->showBox(Box(ConfirmEmojiStatusAccessBox, bot, confirmed));
 	} else {
 		callback(false);
 	}
@@ -1987,157 +2041,188 @@ void WebViewInstance::botInvokeCustomMethod(
 void WebViewInstance::botSendPreparedMessage(
 		Ui::BotWebView::SendPreparedMessageRequest request) {
 	const auto bot = _bot;
-	const auto id = request.id;
-	const auto panel = _panel.get();
-	const auto weak = base::make_weak(panel);
 	const auto callback = request.callback;
-	if (!panel) {
+	if (!_panel) {
 		callback(u"UNKNOWN_ERROR"_q);
 		return;
 	}
-	const auto show = uiShow();
 	_api.request(MTPmessages_GetPreparedInlineMessage(
 		bot->inputUser(),
 		MTP_string(request.id)
 	)).done([=](const MTPmessages_PreparedInlineMessage &result) {
-		const auto panel = weak.get();
 		const auto &data = result.data();
 		bot->owner().processUsers(data.vusers());
 		const auto parsed = std::shared_ptr<Result>(Result::Create(
 			&bot->session(),
 			data.vquery_id().v,
 			data.vresult()));
-		if (!parsed || !panel) {
+		if (!parsed) {
 			callback(u"UNKNOWN_ERROR"_q);
 			return;
 		}
 		const auto types = PeerTypesFromMTP(data.vpeer_types());
-		const auto history = bot->owner().history(bot->session().user());
-		const auto item = parsed->makeMessage(history, {
-			.id = bot->owner().nextNonHistoryEntryId(),
-			.flags = MessageFlag::FakeHistoryItem,
-			.from = bot->session().userPeerId(),
-			.date = base::unixtime::now(),
-			.viaBotId = peerToUser(bot->id),
-		});
-		struct State {
-			base::weak_qptr<Ui::BoxContent> preview;
-			base::weak_qptr<Ui::BoxContent> choose;
-			rpl::event_stream<not_null<Data::Thread*>> recipient;
-			Fn<void(Api::SendOptions)> send;
-			SendPaymentHelper sendPayment;
-			bool sent = false;
+		auto webPageRequest = parsed->webPageRequest();
+		if (!webPageRequest) {
+			confirmPreparedMessage(parsed, types, callback);
+			return;
+		}
+		_api.request(
+			std::move(*webPageRequest)
+		).done([=](const MTPmessages_WebPagePreview &result) {
+			const auto &data = result.data();
+			bot->owner().processUsers(data.vusers());
+			bot->owner().processChats(data.vchats());
+			parsed->applyWebPage(data.vmedia());
+			confirmPreparedMessage(parsed, types, callback);
+		}).fail([=] {
+			parsed->applyWebPage(MTP_messageMediaEmpty());
+			confirmPreparedMessage(parsed, types, callback);
+		}).send();
+	}).fail([=] { callback(u"MESSAGE_EXPIRED"_q); }).send();
+}
+
+void WebViewInstance::confirmPreparedMessage(
+		std::shared_ptr<Result> parsed,
+		PeerTypes types,
+		Fn<void(QString)> callback) {
+	const auto bot = _bot;
+	const auto panel = _panel.get();
+	if (!panel) {
+		callback(u"UNKNOWN_ERROR"_q);
+		return;
+	}
+	const auto show = uiShow();
+	const auto history = bot->owner().history(bot->session().user());
+	auto fields = HistoryItemCommonFields{
+		.id = bot->owner().nextNonHistoryEntryId(),
+		.flags = MessageFlag::FakeHistoryItem | MessageFlag::Outgoing,
+		.from = bot->session().userPeerId(),
+		.date = base::unixtime::now(),
+		.viaBotId = peerToUser(bot->id),
+	};
+	const auto item = parsed->makeMessage(history, std::move(fields));
+	struct State {
+		base::weak_qptr<Ui::BoxContent> preview;
+		base::weak_qptr<Ui::BoxContent> choose;
+		rpl::event_stream<not_null<Data::Thread*>> recipient;
+		Fn<void(Api::SendOptions)> send;
+		SendPaymentHelper sendPayment;
+		bool sent = false;
+	};
+	const auto state = std::make_shared<State>();
+	auto recipient = state->recipient.events();
+	const auto send = [=](
+			std::vector<not_null<Data::Thread*>> list,
+			Api::SendOptions options) {
+		if (state->sent) {
+			return;
+		}
+		state->sent = true;
+		const auto failed = std::make_shared<int>();
+		const auto count = int(list.size());
+		const auto weak1 = state->preview;
+		const auto weak2 = state->choose;
+		const auto close = [=] {
+			if (const auto strong = weak1.get()) {
+				strong->closeBox();
+			}
+			if (const auto strong = weak2.get()) {
+				strong->closeBox();
+			}
 		};
-		const auto state = std::make_shared<State>();
-		auto recipient = state->recipient.events();
-		const auto send = [=](
-				std::vector<not_null<Data::Thread*>> list,
-				Api::SendOptions options) {
-			if (state->sent) {
+		const auto done = [=](bool success) {
+			if (*failed < 0) {
 				return;
 			}
-			state->sent = true;
-			const auto failed = std::make_shared<int>();
-			const auto count = int(list.size());
-			const auto weak1 = state->preview;
-			const auto weak2 = state->choose;
-			const auto close = [=] {
-				if (const auto strong = weak1.get()) {
-					strong->closeBox();
+			if (success) {
+				*failed = -1;
+				if (const auto strong2 = weak2.get()) {
+					strong2->showToast({ tr::lng_share_done(tr::now) });
+				} else if (const auto strong1 = weak1.get()) {
+					strong1->showToast({ tr::lng_share_done(tr::now) });
 				}
-				if (const auto strong = weak2.get()) {
-					strong->closeBox();
-				}
-			};
-			const auto done = [=](bool success) {
-				if (*failed < 0) {
-					return;
-				}
-				if (success) {
-					*failed = -1;
-					if (const auto strong2 = weak2.get()) {
-						strong2->showToast({ tr::lng_share_done(tr::now) });
-					} else if (const auto strong1 = weak1.get()) {
-						strong1->showToast({ tr::lng_share_done(tr::now) });
-					}
-					base::call_delayed(Ui::Toast::kDefaultDuration, close);
-					callback(QString());
-				} else if (++*failed == count) {
-					close();
-					callback(u"MESSAGE_SEND_FAILED"_q);
-				}
-			};
-			for (const auto &thread : list) {
-				bot->session().api().sendInlineResult(
-					bot,
-					parsed.get(),
-					Api::SendAction(thread, options),
-					std::nullopt,
-					done);
+				base::call_delayed(Ui::Toast::kDefaultDuration, close);
+				callback(QString());
+			} else if (++*failed == count) {
+				close();
+				callback(u"MESSAGE_SEND_FAILED"_q);
 			}
 		};
-		auto box = Box(PreparedPreviewBox, item, std::move(recipient), [=] {
-			if (state->sent) {
-				return;
+		for (const auto &thread : list) {
+			bot->session().api().sendInlineResult(
+				bot,
+				parsed.get(),
+				Api::SendAction::FromOutsideChat(thread, options),
+				std::nullopt,
+				done);
+		}
+	};
+	const auto choose = [=] {
+		if (state->sent) {
+			return;
+		}
+		const auto chosen = [=](not_null<Data::Thread*> thread) {
+			if (!Data::CanSend(thread, ChatRestriction::SendInline)) {
+				panel->showToast({
+					tr::lng_restricted_send_inline_all(tr::now),
+				});
+				return false;
 			}
-			const auto chosen = [=](not_null<Data::Thread*> thread) {
-				if (!Data::CanSend(thread, ChatRestriction::SendInline)) {
-					panel->showToast({
-						tr::lng_restricted_send_inline_all(tr::now),
-					});
-					return false;
-				}
-				state->recipient.fire_copy(thread);
-				return true;
-			};
-			auto box = Window::PrepareChooseRecipientBox(
-				&bot->session(),
-				chosen,
-				tr::lng_inline_switch_choose(),
-				nullptr,
-				types,
-				send);
-			state->choose = box.data();
-			panel->showBox(std::move(box));
-		}, [=](not_null<Data::Thread*> thread) {
-			const auto weak = base::make_weak(thread);
-			state->send = [=](Api::SendOptions options) {
-				const auto strong = weak.get();
-				if (!strong) {
-					state->send = nullptr;
-					return;
-				}
-				const auto withPaymentApproved = [=](int stars) {
-					if (const auto onstack = state->send) {
-						auto copy = options;
-						copy.starsApproved = stars;
-						onstack(copy);
-					}
-				};
-				const auto checked = state->sendPayment.check(
-					show,
-					strong->peer(),
-					options,
-					1,
-					withPaymentApproved);
-				if (!checked) {
-					return;
-				}
-				[[maybe_unused]] const auto ongoing = base::take(state->send);
-				send({ strong }, options);
-			};
-			state->send({});
-		});
-		box->boxClosing() | rpl::on_next([=] {
-			if (!state->sent) {
-				callback("USER_DECLINED");
-			}
-		}, box->lifetime());
-		state->preview = box.data();
+			state->recipient.fire_copy(thread);
+			return true;
+		};
+		auto box = Window::PrepareChooseRecipientBox(
+			&bot->session(),
+			chosen,
+			tr::lng_inline_switch_choose(),
+			nullptr,
+			types,
+			send);
+		state->choose = box.data();
 		panel->showBox(std::move(box));
-	}).fail([=] {
-		callback(u"MESSAGE_EXPIRED"_q);
-	}).send();
+	};
+	const auto sendTo = [=](not_null<Data::Thread*> thread) {
+		const auto weak = base::make_weak(thread);
+		state->send = [=](Api::SendOptions options) {
+			const auto strong = weak.get();
+			if (!strong) {
+				state->send = nullptr;
+				return;
+			}
+			const auto withPaymentApproved = [=](int stars) {
+				if (const auto onstack = state->send) {
+					auto copy = options;
+					copy.starsApproved = stars;
+					onstack(copy);
+				}
+			};
+			const auto checked = state->sendPayment.check(
+				show,
+				strong->peer(),
+				options,
+				1,
+				withPaymentApproved);
+			if (!checked) {
+				return;
+			}
+			[[maybe_unused]] const auto ongoing = base::take(state->send);
+			send({ strong }, options);
+		};
+		state->send({});
+	};
+	auto box = Box(
+		PreparedPreviewBox,
+		item,
+		std::move(recipient),
+		choose,
+		sendTo);
+	box->boxClosing() | rpl::on_next([=] {
+		if (!state->sent) {
+			callback("USER_DECLINED");
+		}
+	}, box->lifetime());
+	state->preview = box.data();
+	panel->showBox(std::move(box));
 }
 
 void WebViewInstance::botRequestChat(
@@ -2297,7 +2382,11 @@ void WebViewInstance::botDownloadFile(
 		_bot->inputUser(),
 		MTP_string(request.name),
 		MTP_string(request.url)
-	)).done([=] {
+	)).done([=](const MTPBool &result) {
+		if (!mtpIsTrue(result)) {
+			done(QString());
+			return;
+		}
 		_panel->showBox(Box(DownloadFileBox, DownloadBoxArgs{
 			.session = _session,
 			.bot = _bot->name(),
@@ -2447,6 +2536,32 @@ void WebViewInstance::botOpenPrivacyPolicy() {
 	}
 }
 
+bool WebViewInstance::botVulnerableWebViewAllowed() {
+	return vulnerableWebViewAllowed();
+}
+
+void WebViewInstance::botRefusedVulnerableWebView() {
+	_vulnerableWebViewRefused = true;
+	crl::on_main(this, [=] {
+		if (!_parentShow->valid()
+			|| (_context.dialogsEntryState.key && !_contextThread)) {
+			close();
+			return;
+		}
+		auto descriptor = WebViewDescriptor{
+			.bot = _bot,
+			.parentShow = _parentShow,
+			.context = _context,
+			.button = _button,
+			.source = _source,
+		};
+		const auto attach = &_session->attachWebView();
+		if (attach->close(this)) {
+			attach->open(std::move(descriptor));
+		}
+	});
+}
+
 void WebViewInstance::botClose() {
 	crl::on_main(this, [=] { close(); });
 }
@@ -2471,6 +2586,7 @@ std::shared_ptr<Main::SessionShow> WebViewInstance::uiShow() {
 				Unexpected("Layers in WebView are not implemented.");
 			} else if (auto box = std::get_if<ObjectBox>(&layer)) {
 				if (panel) {
+					Core::App().guardEnter();
 					panel->showBox(std::move(*box), options, animated);
 				}
 			} else if (panel) {
@@ -2637,18 +2753,19 @@ void AttachWebView::destroyDeferred(
 	});
 }
 
-void AttachWebView::close(not_null<WebViewInstance*> instance) {
+bool AttachWebView::close(not_null<WebViewInstance*> instance) {
 	const auto i = ranges::find(
 		_instances,
 		instance.get(),
 		&std::unique_ptr<WebViewInstance>::get);
 	if (i == end(_instances)) {
-		return;
+		return false;
 	}
 	auto taken = std::vector<std::unique_ptr<WebViewInstance>>();
 	taken.push_back(base::take(*i));
 	_instances.erase(i);
 	destroyDeferred(std::move(taken));
+	return true;
 }
 
 void AttachWebView::closeAll() {
@@ -2761,6 +2878,10 @@ void AttachWebView::requestAddToMenu(
 	process.requestId = _session->api().request(
 		MTPmessages_GetAttachMenuBot(bot->inputUser())
 	).done([=](const MTPAttachMenuBotsBot &result) {
+		if (Core::App().passcodeLocked()) {
+			finish(AddToMenuResult::Cancelled, {});
+			return;
+		}
 		_addToMenu[bot].requestId = 0;
 		const auto &data = result.data();
 		_session->data().processUsers(data.vusers());
@@ -2840,6 +2961,9 @@ void AttachWebView::resolveUsername(
 }
 
 void AttachWebView::open(WebViewDescriptor &&descriptor) {
+	if (Core::App().passcodeLocked()) {
+		return;
+	}
 	for (const auto &instance : _instances) {
 		if (instance->bot() == descriptor.bot
 			&& instance->source() == descriptor.source) {
@@ -3003,6 +3127,10 @@ void ChooseAndSendLocation(
 		picker->activate();
 		return;
 	}
+	const auto peer = action.history->peer;
+	const auto groupEphemeralReply = (peer->isChat() || peer->isMegagroup())
+		&& session->ephemeralMessages().isEphemeralBotReply(
+			action.replyTo.messageId);
 	struct State {
 		SendPaymentHelper sendPayment;
 		Fn<void(Data::LocationPoint, Api::SendAction)> send;
@@ -3012,6 +3140,10 @@ void ChooseAndSendLocation(
 		const auto strong = weak.get();
 		const auto ephemeralReply = session->ephemeralMessages()
 			.isEphemeralBotReply(action.replyTo.messageId);
+		if (groupEphemeralReply && !ephemeralReply) {
+			state->send = nullptr;
+			return;
+		}
 		if (strong && !ephemeralReply) {
 			const auto withPaymentApproved = [=](int stars) {
 				if (const auto onstack = state->send) {

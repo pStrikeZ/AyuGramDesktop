@@ -107,13 +107,17 @@ public:
 	static Parsed ParseRecent(
 		not_null<ChannelData*> channel,
 		const TLMembers &data);
+	[[nodiscard]] static bool ListsAllMembers(
+		not_null<ChannelData*> channel,
+		int availableCount,
+		Members list);
 	static void Restrict(
 		not_null<ChannelData*> channel,
 		not_null<PeerData*> participant,
 		ChatRestrictionsInfo oldRights,
 		ChatRestrictionsInfo newRights,
 		Fn<void()> onDone,
-		Fn<void(const QString&)> onFail);
+		Fn<void(const MTP::Error&)> onFail);
 	void add(
 		std::shared_ptr<Ui::Show> show,
 		not_null<PeerData*> peer,
@@ -125,6 +129,7 @@ public:
 	bool resolveInNews(
 		not_null<ChannelData*> channel,
 		std::optional<bool> inNews);
+	void applyInNews(not_null<ChannelData*> channel, bool inNews);
 
 	void requestForAdd(
 		not_null<ChannelData*> channel,
@@ -136,7 +141,8 @@ public:
 	void kick(
 		not_null<ChannelData*> channel,
 		not_null<PeerData*> participant,
-		ChatRestrictionsInfo currentRights);
+		ChatRestrictionsInfo currentRights,
+		Fn<void()> done = nullptr);
 	void unblock(
 		not_null<ChannelData*> channel,
 		not_null<PeerData*> participant);
@@ -180,7 +186,6 @@ private:
 	void cancelSelfRequest(not_null<ChannelData*> channel, bool newsOnly);
 	void checkNewsDelayed(not_null<ChannelData*> channel);
 	void sendNewsChecks();
-	void applyInNews(not_null<ChannelData*> channel, bool inNews);
 
 	const not_null<Main::Session*> _session;
 

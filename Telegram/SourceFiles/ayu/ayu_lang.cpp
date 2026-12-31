@@ -204,6 +204,7 @@ void AyuLanguage::applyBuiltinTranslations() {
 	apply("ayu_ModComposeBarLayout", "输入栏布局", "輸入列佈局");
 	apply("ayu_ModComposeBarEnable", "启用自定义输入栏布局", "啟用自訂輸入列佈局");
 	apply("ayu_ModComposeBarHideSendWhenEmpty", "空输入时隐藏发送按钮", "空輸入時隱藏傳送按鈕");
+	apply("ayu_ModComposeBarSendAsInSendSlot", "空输入时在发送按钮位置显示“以此身份发送”", "空輸入時在傳送按鈕位置顯示「以此身分傳送」");
 	apply("ayu_ModComposeBarAbout",
 		"将按钮拖到「文本输入框」上方放在左侧、下方放在右侧、拖到「已隐藏」下方禁用。将动态按钮放在靠近「文本输入框」的内侧可避免固定按钮跳动。AI 编辑器仍由原开关单独控制。",
 		"將按鈕拖到「文字輸入框」上方放在左側、下方放在右側、拖到「已隱藏」下方停用。將動態按鈕放在靠近「文字輸入框」的內側可避免固定按鈕跳動。AI 編輯器仍由原開關單獨控制。");

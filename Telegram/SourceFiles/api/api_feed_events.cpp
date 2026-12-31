@@ -18,6 +18,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtWidgets/QApplication>
 
+// AyuGram includes
+#include "ayu/ayu_settings.h"
+
+
 namespace Api {
 namespace {
 
@@ -35,7 +39,6 @@ constexpr auto kMaxListViews = 10000;
 [[nodiscard]] QString ActionString(FeedAction action) {
 	switch (action) {
 	case FeedAction::OpenPost: return u"open_post"_q;
-	case FeedAction::HideChannel: return u"hide_channel"_q;
 	case FeedAction::OpenLink: return u"open_link"_q;
 	case FeedAction::OpenIv: return u"open_iv"_q;
 	case FeedAction::Forward: return u"forward"_q;
@@ -111,6 +114,14 @@ constexpr auto kMaxListViews = 10000;
 [[nodiscard]] bool IsRating(const MTPInputFeedEvent &event) {
 	const auto action = qs(event.data().vaction());
 	return (action == u"like_post"_q) || (action == u"hide_post"_q);
+}
+
+[[nodiscard]] bool HiddenByGhost(
+		not_null<Main::Session*> session,
+		const FeedEvent &event) {
+	return (event.action != FeedAction::LikePost)
+		&& (event.action != FeedAction::HidePost)
+		&& !AyuSettings::ghost(session).sendReadMessages();
 }
 
 [[nodiscard]] FullMsgId RatedPost(const MTPDinputFeedEvent &data) {
@@ -199,7 +210,9 @@ void FeedEvents::add(
 		const FeedEvent &event,
 		TimeId eventTime,
 		std::optional<crl::time> duration) {
-	if (event.action == FeedAction::ListView) {
+	if (HiddenByGhost(_session, event)) {
+		return;
+	} else if (event.action == FeedAction::ListView) {
 		if (_listViews.size() >= kMaxListViews) {
 			_listViews.clear();
 		}
@@ -215,7 +228,7 @@ void FeedEvents::add(
 void FeedEvents::addTimed(
 		const FeedEvent &event,
 		rpl::producer<std::optional<crl::time>> duration) {
-	if (repeated(event)) {
+	if (HiddenByGhost(_session, event) || repeated(event)) {
 		return;
 	}
 	const auto eventTime = base::unixtime::now();

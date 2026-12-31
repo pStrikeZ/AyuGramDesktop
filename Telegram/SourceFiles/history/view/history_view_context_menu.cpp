@@ -25,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/unixtime.h"
 #include "boxes/delete_messages_box.h"
 #include "boxes/moderate_messages_box.h"
+#include "boxes/pin_messages_box.h"
 #include "boxes/report_messages_box.h"
 #include "boxes/star_gift_box.h"
 #include "boxes/sticker_set_box.h"
@@ -34,11 +35,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/click_handler_types.h"
 #include "core/file_utilities.h"
+#include "core/shortcuts.h"
 #include "data/components/ephemeral_messages.h"
 #include "data/components/factchecks.h"
 #include "data/stickers/data_custom_emoji.h"
 #include "data/data_channel.h"
-#include "data/data_chat.h"
 #include "data/data_document.h"
 #include "data/data_file_click_handler.h"
 #include "data/data_forum_topic.h"
@@ -83,7 +84,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "menu/menu_send.h"
 #include "menu/menu_timecode_action.h"
 #include "settings/sections/settings_premium.h"
-#include "spellcheck/spellcheck_types.h"
 #include "tgw/tgw_log_box.h"
 #include "tgw/tgw_selection.h"
 #include "ui/boxes/confirm_box.h"
@@ -109,7 +109,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/delayed_activation.h"
 #include "ui/dynamic_image.h"
 #include "ui/dynamic_thumbnails.h"
-#include "ui/painter.h"
 #include "ui/power_saving.h"
 #include "ui/rect.h"
 #include "ui/ui_utility.h"
@@ -123,8 +122,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 
-#include <QtGui/QGuiApplication>
 #include <QtGui/QClipboard>
+#include <QtGui/QGuiApplication>
+#include <QtGui/QPainter>
+#include <QtGui/QScreen>
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
@@ -158,7 +159,7 @@ private:
 	void prepare();
 	[[nodiscard]] int countAboutWidth(int outerWidth) const;
 	void resizeToMenuWidth(int width);
-	void paint(Painter &p);
+	void paint(QPainter &p);
 
 	const style::Menu &_st;
 
@@ -189,7 +190,7 @@ RevertAction::RevertAction(
 
 	paintRequest(
 	) | rpl::on_next([=] {
-		Painter p(this);
+		auto p = QPainter(this);
 		paint(p);
 	}, lifetime());
 
@@ -238,7 +239,7 @@ void RevertAction::resizeToMenuWidth(int width) {
 	update();
 }
 
-void RevertAction::paint(Painter &p) {
+void RevertAction::paint(QPainter &p) {
 	const auto selected = isSelected();
 	if (selected && _st.itemBgOver->c.alpha() < 255) {
 		p.fillRect(0, 0, width(), _height, _st.itemBg);
@@ -311,12 +312,6 @@ bool HasEditMessageAction(
 			&& context != Context::ScheduledTopic
 			&& context != Context::Monoforum)) {
 		return false;
-	}
-	const auto peer = item->history()->peer;
-	if (const auto channel = peer->asChannel()) {
-		if (!channel->isMegagroup() && !channel->canEditMessages()) {
-			return false;
-		}
 	}
 	return true;
 }
@@ -721,8 +716,18 @@ bool AddRescheduleAction(
 		not_null<ListWidget*> list) {
 	const auto owner = &request.navigation->session().data();
 
-	const auto goodSingle = HasEditMessageAction(request, list)
-		&& request.item->allowsReschedule();
+	const auto goodSingle = [&] {
+		const auto item = request.item;
+		if (!HasEditMessageAction(request, list)
+			|| !item->allowsReschedule()) {
+			return false;
+		}
+		const auto channel = item->history()->peer->asChannel();
+		return !channel
+			|| channel->isMegagroup()
+			|| channel->canEditMessages()
+			|| item->out();
+	}();
 	const auto goodMany = [&] {
 		if (goodSingle) {
 			return false;
@@ -830,8 +835,7 @@ bool AddReplyToMessageAction(
 	const auto topic = item ? item->topic() : nullptr;
 	const auto peer = item ? item->history()->peer.get() : nullptr;
 	if (!item
-		|| (!item->isRegular() && !CanReplyToEphemeral(item))
-		|| IsAnchoredEphemeral(item)
+		|| !CanReplyToItem(item)
 		|| (context != Context::History
 			&& context != Context::Replies
 			&& context != Context::Monoforum)) {
@@ -1023,9 +1027,13 @@ bool AddPinMessageAction(
 	}
 	const auto controller = list->controller();
 	if (request.overSelection && !request.selectedItems.empty()) {
-		auto ids = Window::MessagesToUnpin(
-			&item->history()->session(),
-			ExtractIdsList(request.selectedItems));
+		const auto selected = ExtractIdsList(request.selectedItems);
+		const auto addedPin = AddPinSelectedMessagesAction(
+			menu,
+			controller,
+			selected,
+			crl::guard(list, [=] { list->cancelSelection(); }));
+		auto ids = Window::MessagesToUnpin(&controller->session(), selected);
 		if (!ids.empty()) {
 			menu->addAction(
 				tr::lng_context_unpin_selected(tr::now),
@@ -1036,6 +1044,8 @@ bool AddPinMessageAction(
 					Window::UnpinMessages(controller, ids, clear);
 				}),
 				&st::menuIconUnpin);
+			return true;
+		} else if (addedPin) {
 			return true;
 		}
 	}
@@ -1658,6 +1668,16 @@ void EditTagBox(
 	return result;
 }
 
+[[nodiscard]] const Data::SharedContact *LookupSharedContact(
+		not_null<Data::Session*> owner,
+		FullMsgId itemId) {
+	const auto item = owner->message(itemId);
+	const auto media = (item && item->computeUnavailableReason().isEmpty())
+		? item->media()
+		: nullptr;
+	return media ? media->sharedContact() : nullptr;
+}
+
 } // namespace
 
 void AddPostLinkAction(
@@ -1774,6 +1794,86 @@ void InsertPollVoteRestrictionsLabel(
 	InsertPollMenuLabel(menu, std::move(text), st::expandedMenuSeparator);
 }
 
+void PopupAtHighlightedMessage(
+		not_null<Ui::PopupMenu*> menu,
+		not_null<QWidget*> list,
+		QRect messageBounds,
+		bool rightAligned,
+		std::optional<int> reactionTop) {
+	const auto listOrigin = list->mapToGlobal(QPoint());
+	const auto anchor = messageBounds.translated(listOrigin);
+	const auto below = anchor.top() + anchor.height();
+	const auto center = rect::center(anchor).x();
+	if (!menu->prepareGeometryFor(QPoint(center, below))) {
+		return;
+	}
+	const auto margins = menu->preparedMargins();
+	const auto size = menu->rect().marginsRemoved(margins).size();
+	const auto area = menu->screen()->availableGeometry();
+	const auto body = menu->inner();
+	const auto bodyLeftInset = body.x() - margins.left();
+	const auto bodyRightInset = size.width() - body.width() - bodyLeftInset;
+	const auto leftEdge = anchor.x()
+		- st::historyFastShareLeft
+		- body.width();
+	const auto rightStart = anchor.right() + 1 + st::historyFastShareLeft;
+	const auto rightEdge = rightStart + body.width();
+	const auto screenLeft = leftEdge >= area.left() + bodyLeftInset;
+	const auto screenRight = rightEdge <= area.right() + 1 - bodyRightInset;
+	const auto gap = st::historyMessageMenuVerticalSkip;
+	const auto roomBelow = area.bottom() + 1 - below - gap;
+	const auto roomAbove = anchor.top() - area.top() - gap;
+	const auto visibleTop = reactionTop.value_or(margins.top());
+	const auto heightBelow = size.height() - (visibleTop - margins.top());
+	const auto needsScreenWidth = roomBelow < heightBelow
+		&& roomAbove < size.height();
+	const auto fitsLeft = screenLeft
+		&& (needsScreenWidth || leftEdge >= listOrigin.x());
+	const auto fitsRight = screenRight
+		&& (needsScreenWidth || rightEdge <= listOrigin.x() + list->width());
+	const auto fitsBeside = fitsLeft || fitsRight;
+	const auto sideLeft = fitsLeft && (!fitsRight || rightAligned)
+		? leftEdge
+		: rightStart;
+	const auto down = fitsBeside
+		|| (roomBelow >= heightBelow)
+		|| (roomAbove < size.height() && roomBelow > roomAbove);
+	const auto desiredLeft = fitsBeside
+		? sideLeft - bodyLeftInset
+		: center - size.width() / 2;
+	const auto left = std::clamp(
+		desiredLeft,
+		area.left(),
+		std::max(area.left(), area.right() + 1 - size.width()));
+	menu->setForcedVerticalOrigin(down
+		? Ui::PopupMenu::VerticalOrigin::Top
+		: Ui::PopupMenu::VerticalOrigin::Bottom);
+	const auto top = fitsBeside
+		? anchor.top()
+		: down
+		? below + gap + menu->preparedPadding().top() - visibleTop
+		: anchor.top() - gap;
+	const auto x = style::RightToLeft() ? left + size.width() : left;
+	if (menu->prepareGeometryFor(QPoint(x, top))) {
+		menu->move(left - margins.left(), menu->y());
+		Shortcuts::SetHighlightedMenuShortcut(menu, true);
+		Shortcuts::Requests(
+		) | rpl::on_next([=](not_null<Shortcuts::Request*> request) {
+			if (menu->isVisible()
+				&& menu->isActiveWindow()
+				&& request->check(
+					Shortcuts::Command::ShowHighlightedMessageMenu,
+					3)) {
+				request->handle([=] {
+					menu->hideMenu(true);
+					return true;
+				});
+			}
+		}, menu->lifetime());
+		menu->popupPrepared();
+	}
+}
+
 ContextMenuRequest::ContextMenuRequest(
 	not_null<Window::SessionNavigation*> navigation)
 : navigation(navigation) {
@@ -1814,7 +1914,7 @@ void FillContextMenuItems(
 			? Data::CanSendAnything(topic)
 			: Data::CanSendAnything(peer);
 		if (canSendText
-			&& (item->isRegular() || CanReplyToEphemeral(item))
+			&& CanReplyToItem(item)
 			&& document
 			&& document->isVoiceMessage()) {
 			const auto msgId = item->fullId();
@@ -1852,7 +1952,9 @@ void FillContextMenuItems(
 	}
 	if (request.overSelection
 		&& view
-		&& !Ui::SkipTranslate(list->getSelectedText().rich)) {
+		&& !Ui::SkipTranslate(
+			&list->session(),
+			list->getSelectedText().rich)) {
 		const auto owner = &view->history()->owner();
 		result->addAction(tr::lng_context_translate_selected(tr::now), [=] {
 			if (const auto item = owner->message(itemId)) {
@@ -1892,34 +1994,12 @@ void FillContextMenuItems(
 		const auto media = view->media();
 		const auto mediaHasTextForCopy = media && media->hasTextForCopy();
 		const auto itemMedia = view->data()->media();
-		if (const auto contact = itemMedia
-			? itemMedia->sharedContact()
-			: nullptr) {
-			if (view->data()->allowsForward()
-				&& !list->hasCopyRestriction(view->data())
-				&& !contact->vcard.isEmpty()) {
-				const auto share = [=] {
-					const auto item = owner->message(itemId);
-					const auto media = item
-						? item->media()
-						: nullptr;
-					const auto card = media
-						? media->sharedContact()
-						: nullptr;
-					if (card) {
-						PeerMenuShareContactBox(
-							list->controller(),
-							*card);
-					}
-				};
-				result->addAction(
-					tr::lng_info_share_contact(tr::now),
-					share);
-			}
-			const auto phone = contact->phoneNumber;
-			result->addAction(tr::lng_profile_copy_phone(tr::now), [=] {
-				QGuiApplication::clipboard()->setText(phone);
-			}, &st::menuIconCopy);
+		if (itemMedia && itemMedia->sharedContact()) {
+			AddContactActions(
+				result,
+				view->data(),
+				list->controller(),
+				!list->hasCopyRestriction(view->data()));
 		} else if (itemMedia && itemMedia->gift()) {
 			AddGiftMessageAction(result, view->data(), list->controller());
 		}
@@ -1959,16 +2039,19 @@ void FillContextMenuItems(
 				}, &st::menuIconCopy);
 			}
 
-			const auto translate = mediaHasTextForCopy
+			const auto translate = !item->computeUnavailableReason().isEmpty()
+				? tr::marked()
+				: mediaHasTextForCopy
 				? (HistoryView::TransribedText(item)
 					.append('\n')
 					.append(item->originalText()))
 				: item->originalText();
 			if ((!item->translation() || !item->history()->translatedTo())
 				&& !translate.text.isEmpty()
-				&& !Ui::SkipTranslate(translate)) {
+				&& !Ui::SkipTranslate(&list->session(), translate)) {
 				result->addAction(tr::lng_context_translate(tr::now), [=] {
-					if (const auto item = owner->message(itemId)) {
+					const auto item = owner->message(itemId);
+					if (item && item->computeUnavailableReason().isEmpty()) {
 						list->controller()->show(Box(
 							Ui::TranslateBox,
 							item->history()->peer,
@@ -2423,6 +2506,9 @@ void AddPollActions(
 		bool skipRetractVote,
 		bool skipViewStats) {
 	const auto itemId = item->fullId();
+	if (!item->computeUnavailableReason().isEmpty()) {
+		return;
+	}
 	{
 		constexpr auto kRadio = "\xf0\x9f\x94\x98";
 		const auto radio = QString::fromUtf8(kRadio);
@@ -2430,15 +2516,18 @@ void AddPollActions(
 		for (const auto &answer : poll->answers) {
 			text.append('\n').append(radio).append(answer.text);
 		}
-		if (!Ui::SkipTranslate(text)) {
+		if (!Ui::SkipTranslate(&poll->session(), text)) {
 			menu->addAction(tr::lng_context_translate(tr::now), [=] {
-				if (const auto item = poll->owner().message(itemId)) {
+				const auto item = poll->owner().message(itemId);
+				if (item && item->computeUnavailableReason().isEmpty()) {
 					controller->show(Box(
 						Ui::TranslateBox,
 						item->history()->peer,
 						MsgId(),
 						std::move(text),
-						item->forbidsForward()));
+						(CopyRestrictionTypeFor(
+							item->history()->peer->migrateToOrMe(),
+							item) != CopyRestrictionType::None)));
 				}
 			}, &st::menuIconTranslate);
 		}
@@ -2452,7 +2541,10 @@ void AddPollActions(
 	}
 	if (poll->canViewStats() && item->isRegular() && !skipViewStats) {
 		menu->addAction(tr::lng_polls_view_stats(tr::now), [=] {
-			ShowPollStatsBox(controller, itemId);
+			const auto item = poll->owner().message(itemId);
+			if (item && item->computeUnavailableReason().isEmpty()) {
+				ShowPollStatsBox(controller, itemId);
+			}
 		}, &st::menuIconStats);
 	}
 	if (poll->closed()) {
@@ -2481,6 +2573,31 @@ void AddPollActions(
 			}));
 		}, &st::menuIconRemove);
 	}
+}
+
+void AddContactActions(
+		not_null<Ui::PopupMenu*> menu,
+		not_null<HistoryItem*> item,
+		not_null<Window::SessionController*> controller,
+		bool canShare) {
+	const auto owner = &item->history()->owner();
+	const auto itemId = item->fullId();
+	const auto contact = LookupSharedContact(owner, itemId);
+	if (!contact) {
+		return;
+	}
+	if (canShare && item->allowsForward() && !contact->vcard.isEmpty()) {
+		menu->addAction(tr::lng_info_share_contact(tr::now), [=] {
+			if (const auto card = LookupSharedContact(owner, itemId)) {
+				Window::PeerMenuShareContactBox(controller, *card);
+			}
+		});
+	}
+	menu->addAction(tr::lng_profile_copy_phone(tr::now), [=] {
+		if (const auto card = LookupSharedContact(owner, itemId)) {
+			QGuiApplication::clipboard()->setText(card->phoneNumber);
+		}
+	}, &st::menuIconCopy);
 }
 
 void AddSaveSoundForNotifications(
@@ -3121,6 +3238,9 @@ void AddEphemeralAboutAction(
 }
 
 TextWithEntities TransribedText(not_null<HistoryItem*> item) {
+	if (const auto saved = item->Get<HistoryMessageTranscription>()) {
+		return tr::marked(saved->text);
+	}
 	const auto media = item->media();
 	const auto document = media ? media->document() : nullptr;
 	if (!document || !document->isVoiceMessage()) {
