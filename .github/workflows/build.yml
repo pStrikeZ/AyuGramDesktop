@@ -35,6 +35,7 @@ on:
 permissions:
   contents: write
   packages: write
+  actions: write
 
 env:
   WIN_CROSS_CACHE_DIR: /tmp/win-cross-cache
@@ -257,7 +258,7 @@ jobs:
         env:
           WIN_CROSS_IMAGE: ${{ needs.prepare-win-common.outputs.win_image }}
           WIN_CROSS_CCACHE_DIR: /tmp/win-ccache-${{ matrix.arch }}
-          CCACHE_MAXSIZE: 2.5G
+          CCACHE_MAXSIZE: 1.5G
           TDESKTOP_API_ID: ${{ secrets.TDESKTOP_API_ID || '2040' }}
           TDESKTOP_API_HASH: ${{ secrets.TDESKTOP_API_HASH || 'b18441a1ff607e10a989891a5462e627' }}
         run: |
@@ -268,6 +269,18 @@ jobs:
             BUILD_ARGS+=(--no-lto)
           fi
           Telegram/build/docker/win_cross/run.sh bash Telegram/build/docker/win_cross/build_win_cross.sh "${BUILD_ARGS[@]}"
+
+      - name: Prune previous Windows ${{ matrix.arch }} ccache
+        if: always() && !cancelled() && steps.restore_ccache.outcome == 'success'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_PREFIX: win-ccache-${{ matrix.arch }}-lto-${{ inputs.enable_lto }}-
+          CURRENT_KEY: win-ccache-${{ matrix.arch }}-lto-${{ inputs.enable_lto }}-${{ github.sha }}-${{ github.run_id }}
+        run: |
+          gh api "repos/${{ github.repository }}/actions/caches?per_page=100&key=${CACHE_PREFIX}" \
+            --jq ".actions_caches[] | select(.key != \"${CURRENT_KEY}\") | .id" \
+            | xargs -r -I{} gh api -X DELETE "repos/${{ github.repository }}/actions/caches/{}"
 
       - name: Save Windows ${{ matrix.arch }} ccache
         if: always() && !cancelled() && steps.restore_ccache.outcome == 'success'
@@ -354,7 +367,7 @@ jobs:
         env:
           TDESKTOP_API_ID: ${{ secrets.TDESKTOP_API_ID || '2040' }}
           TDESKTOP_API_HASH: ${{ secrets.TDESKTOP_API_HASH || 'b18441a1ff607e10a989891a5462e627' }}
-          CCACHE_MAXSIZE: 2.5G
+          CCACHE_MAXSIZE: 1.5G
         run: |
           FP_ARGS=(--build-binary --ccache-dir /tmp/linux-ccache)
           if [ "${{ inputs.enable_lto }}" != "true" ]; then
@@ -387,6 +400,18 @@ jobs:
           tar --owner=0 --group=0 -cJf "${TAR_OUT}" -C "${TAR_STAGE}" AyuGram
           rm -rf "${TAR_STAGE}"
           ls -lh "${FP_OUT}" "${TAR_OUT}"
+
+      - name: Prune previous Linux ccache
+        if: always() && !cancelled() && steps.restore_ccache.outcome == 'success'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_PREFIX: linux-ccache-lto-${{ inputs.enable_lto }}-
+          CURRENT_KEY: linux-ccache-lto-${{ inputs.enable_lto }}-${{ github.sha }}-${{ github.run_id }}
+        run: |
+          gh api "repos/${{ github.repository }}/actions/caches?per_page=100&key=${CACHE_PREFIX}" \
+            --jq ".actions_caches[] | select(.key != \"${CURRENT_KEY}\") | .id" \
+            | xargs -r -I{} gh api -X DELETE "repos/${{ github.repository }}/actions/caches/{}"
 
       - name: Save Linux ccache
         if: always() && !cancelled() && steps.restore_ccache.outcome == 'success'

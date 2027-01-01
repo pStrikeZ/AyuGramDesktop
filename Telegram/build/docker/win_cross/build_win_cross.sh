@@ -124,6 +124,7 @@ echo "[build_win_cross] Building Telegram (${ARCH}) with -j${JOBS}..."
 cmake --build "${OUT_DIR}" --target Telegram --parallel "${JOBS}"
 
 if [ -n "${CCACHE_DIR:-}" ] && command -v ccache >/dev/null 2>&1; then
+    ccache -c || true
     ccache -s || true
 fi
 

@@ -109,7 +109,7 @@ if [ "$BUILD_BINARY" -eq 1 ]; then
 			-e CCACHE_COMPRESS=1
 			-e CCACHE_NOHASHDIR=1
 			-e CCACHE_PCH_EXTSUM=1
-			-e CCACHE_MAXSIZE="${CCACHE_MAXSIZE:-2.5G}"
+			-e CCACHE_MAXSIZE="${CCACHE_MAXSIZE:-1.5G}"
 			-e CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime
 		)
 	fi
@@ -139,7 +139,7 @@ PY
 	echo "[flatpak] Building AyuGram binary (${LINUX_TARGET}, Qt 6) via ${DOCKER_IMAGE}..."
 	if [ -n "$CCACHE_DIR_HOST" ]; then
 		docker run "${DOCKER_ARGS[@]}" "${DOCKER_IMAGE}" \
-			bash -ec 'unset CCACHE_DISABLE; ccache -z || true; /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh "$@"; ccache -s || true' _ \
+			bash -ec 'unset CCACHE_DISABLE; ccache -z || true; /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh "$@"; ccache -c || true; ccache -s || true' _ \
 			--target "${LINUX_TARGET}" --qt 6 \
 			"${CMAKE_EXTRA_ARGS[@]}"
 	else
