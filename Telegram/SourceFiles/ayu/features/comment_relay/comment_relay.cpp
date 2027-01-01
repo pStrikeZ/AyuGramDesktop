@@ -2508,6 +2508,7 @@ void InjectAggregatedReply(
 		not_null<ChannelData*> targetSavedPeer,
 		MsgId savedMsgId,
 		TimeId date,
+		PeerId fromPeerId,
 		const QString &senderName,
 		const QString &text,
 		const MTPVector<MTPMessageEntity> &entities,
@@ -2530,9 +2531,10 @@ void InjectAggregatedReply(
 	}
 
 	const auto altName = altSession->user()->name();
-	const auto displayFrom = senderName.isEmpty()
-		? u"[%1]"_q.arg(altName)
-		: u"%1 [%2]"_q.arg(senderName, altName);
+	const auto displayFrom = senderName.isEmpty() ? altName : senderName;
+	const auto loadedFrom = fromPeerId
+		? targetHistory->owner().peerLoaded(fromPeerId)
+		: nullptr;
 	const auto body = text.isEmpty() ? u"[Media]"_q : text;
 	const auto localId = targetHistory->owner().nextLocalMessageId();
 	const auto hasReply = (replyHeader.type() == mtpc_messageReplyHeader);
@@ -2546,7 +2548,7 @@ void InjectAggregatedReply(
 	// WHY: omitting f_saved_from_name/f_saved_from_id lets @replies render
 	// the message natively with author + group + reply bar instead of
 	// "Forwarded from".
-	const auto fwdFlags = FwdFlag::f_from_name
+	const auto fwdFlags = (loadedFrom ? FwdFlag::f_from_id : FwdFlag::f_from_name)
 		| FwdFlag::f_saved_from_peer
 		| FwdFlag::f_saved_from_msg_id;
 
@@ -2560,8 +2562,8 @@ void InjectAggregatedReply(
 		MTPPeer(),
 		MTP_messageFwdHeader(
 			MTP_flags(fwdFlags),
-			MTPPeer(),
-			MTP_string(displayFrom),
+			loadedFrom ? peerToMTP(loadedFrom->id) : MTPPeer(),
+			loadedFrom ? MTPstring() : MTP_string(displayFrom),
 			MTP_int(date),
 			MTPint(),
 			MTPstring(),
@@ -2671,6 +2673,17 @@ void SyncAggregatedReplies(not_null<History*> targetHistory, bool force) {
 				return;
 			}
 			auto fullPeerBudget = 5;
+			struct PendingReply {
+				MsgId savedMsgId = 0;
+				TimeId date = 0;
+				PeerId fromPeerId = 0;
+				QString senderName;
+				QString text;
+				MTPVector<MTPMessageEntity> entities;
+				bool hasEntities = false;
+				MTPMessageReplyHeader replyHeader;
+			};
+			auto pendingByChannel = std::map<ChannelData*, std::vector<PendingReply>>();
 			const auto processList = [&](
 					const QVector<MTPMessage> &messages,
 					const MTPVector<MTPChat> &chats,
@@ -2703,10 +2716,11 @@ void SyncAggregatedReplies(not_null<History*> targetHistory, bool force) {
 					if (!targetSavedPeer) {
 						continue;
 					}
+					auto fromPeerId = PeerId(0);
 					auto senderName = QString();
 					if (const auto fromMtp = fd.vfrom_id()) {
-						if (const auto p = altSession->data().peerLoaded(
-								peerFromMTP(*fromMtp))) {
+						fromPeerId = peerFromMTP(*fromMtp);
+						if (const auto p = altSession->data().peerLoaded(fromPeerId)) {
 							senderName = p->name();
 						}
 					}
@@ -2719,17 +2733,35 @@ void SyncAggregatedReplies(not_null<History*> targetHistory, bool force) {
 					const auto replyHeader = BuildTargetReplyHeader(
 						targetSavedPeer,
 						d.vreply_to());
-					InjectAggregatedReply(
-						liveHistory,
-						altSession,
-						targetSavedPeer,
-						savedMsgId,
-						d.vdate().v,
-						senderName,
-						qs(d.vmessage()),
-						entitiesPtr ? *entitiesPtr : MTPVector<MTPMessageEntity>(),
-						entitiesPtr != nullptr,
-						replyHeader);
+					if (fromPeerId && !liveTarget->data().peerLoaded(fromPeerId)) {
+						pendingByChannel[targetSavedPeer].push_back(PendingReply{
+							.savedMsgId = savedMsgId,
+							.date = d.vdate().v,
+							.fromPeerId = fromPeerId,
+							.senderName = senderName,
+							.text = qs(d.vmessage()),
+							.entities = entitiesPtr
+								? *entitiesPtr
+								: MTPVector<MTPMessageEntity>(),
+							.hasEntities = (entitiesPtr != nullptr),
+							.replyHeader = replyHeader,
+						});
+					} else {
+						InjectAggregatedReply(
+							liveHistory,
+							altSession,
+							targetSavedPeer,
+							savedMsgId,
+							d.vdate().v,
+							fromPeerId,
+							senderName,
+							qs(d.vmessage()),
+							entitiesPtr
+								? *entitiesPtr
+								: MTPVector<MTPMessageEntity>(),
+							entitiesPtr != nullptr,
+							replyHeader);
+					}
 				}
 			};
 			result.match([&](const MTPDmessages_messages &data) {
@@ -2749,6 +2781,61 @@ void SyncAggregatedReplies(not_null<History*> targetHistory, bool force) {
 					data.vusers());
 			}, [](const MTPDmessages_messagesNotModified &) {
 			});
+			for (auto &[ch, items] : pendingByChannel) {
+				auto inputIds = QVector<MTPInputMessage>();
+				inputIds.reserve(int(items.size()));
+				for (const auto &it : items) {
+					inputIds.push_back(MTP_inputMessageID(MTP_int(it.savedMsgId.bare)));
+				}
+				const auto channelId = peerToChannel(ch->id);
+				const auto itemsShared = std::make_shared<std::vector<PendingReply>>(
+					std::move(items));
+				const auto flushPending = [=] {
+					const auto t = getSession(static_cast<ID>(targetUid));
+					const auto a = getSession(static_cast<ID>(altUid));
+					if (!t || !a) {
+						return;
+					}
+					const auto h = t->data().historyLoaded(RepliesPeerIdFor(t));
+					const auto targetCh = t->data().channelLoaded(channelId);
+					if (!h || !targetCh) {
+						return;
+					}
+					for (const auto &it : *itemsShared) {
+						InjectAggregatedReply(
+							h,
+							a,
+							targetCh,
+							it.savedMsgId,
+							it.date,
+							it.fromPeerId,
+							it.senderName,
+							it.text,
+							it.entities,
+							it.hasEntities,
+							it.replyHeader);
+					}
+				};
+				liveTarget->api().request(MTPchannels_GetMessages(
+					ch->inputChannel(),
+					MTP_vector<MTPInputMessage>(std::move(inputIds))
+				)).done(crl::guard(liveTarget, [=](const MTPmessages_Messages &res) {
+					res.match([&](const MTPDmessages_channelMessages &d) {
+						liveTarget->data().processUsers(d.vusers());
+						liveTarget->data().processChats(d.vchats());
+					}, [&](const MTPDmessages_messages &d) {
+						liveTarget->data().processUsers(d.vusers());
+						liveTarget->data().processChats(d.vchats());
+					}, [&](const MTPDmessages_messagesSlice &d) {
+						liveTarget->data().processUsers(d.vusers());
+						liveTarget->data().processChats(d.vchats());
+					}, [](const MTPDmessages_messagesNotModified &) {
+					});
+					flushPending();
+				})).fail(crl::guard(liveTarget, [=] {
+					flushPending();
+				})).send();
+			}
 			if (fullPeerBudget < 5 && !force) {
 				base::call_delayed(1500, liveTarget, [=] {
 					if (const auto h = liveTarget->data().historyLoaded(
@@ -2828,12 +2915,17 @@ void OnRepliesMessageAdded(
 	const auto altSession = &history->session();
 	const auto savedPeerId = fwd->savedFromPeer->id;
 	const auto savedMsgId = fwd->savedFromMsgId;
+	const auto fromPeerId = fwd->originalSender
+		? fwd->originalSender->id
+		: PeerId(0);
 	const auto senderName = fwd->originalSender
 		? fwd->originalSender->name()
 		: (fwd->originalHiddenSenderInfo
 			? fwd->originalHiddenSenderInfo->name
 			: QString());
 	const auto text = item->originalText();
+	const auto date = item->date();
+	const auto altUid = altSession->userId().bare;
 	for (const auto &[index, account] : Core::App().domain().accounts()) {
 		const auto targetSession = account->maybeSession();
 		if (!targetSession || targetSession == altSession) {
@@ -2869,17 +2961,66 @@ void OnRepliesMessageAdded(
 			targetSession,
 			targetSavedPeer,
 			item);
-		InjectAggregatedReply(
-			targetHistory,
-			altSession,
-			targetSavedPeer,
-			savedMsgId,
-			item->date(),
-			senderName,
-			text.text,
-			mtpEntities,
-			!mtpEntities.v.isEmpty(),
-			replyHeader);
+		if (fromPeerId && !targetSession->data().peerLoaded(fromPeerId)) {
+			const auto targetUid = targetSession->userId().bare;
+			const auto channelId = peerToChannel(targetSavedPeer->id);
+			const auto flushOne = [=] {
+				const auto t = getSession(static_cast<ID>(targetUid));
+				const auto a = getSession(static_cast<ID>(altUid));
+				if (!t || !a) {
+					return;
+				}
+				const auto h = t->data().historyLoaded(RepliesPeerIdFor(t));
+				const auto ch = t->data().channelLoaded(channelId);
+				if (!h || !ch) {
+					return;
+				}
+				InjectAggregatedReply(
+					h,
+					a,
+					ch,
+					savedMsgId,
+					date,
+					fromPeerId,
+					senderName,
+					text.text,
+					mtpEntities,
+					!mtpEntities.v.isEmpty(),
+					replyHeader);
+			};
+			targetSession->api().request(MTPchannels_GetMessages(
+				targetSavedPeer->inputChannel(),
+				MTP_vector<MTPInputMessage>(1, MTP_inputMessageID(MTP_int(savedMsgId.bare)))
+			)).done(crl::guard(targetSession, [=](const MTPmessages_Messages &res) {
+				res.match([&](const MTPDmessages_channelMessages &d) {
+					targetSession->data().processUsers(d.vusers());
+					targetSession->data().processChats(d.vchats());
+				}, [&](const MTPDmessages_messages &d) {
+					targetSession->data().processUsers(d.vusers());
+					targetSession->data().processChats(d.vchats());
+				}, [&](const MTPDmessages_messagesSlice &d) {
+					targetSession->data().processUsers(d.vusers());
+					targetSession->data().processChats(d.vchats());
+				}, [](const MTPDmessages_messagesNotModified &) {
+				});
+				flushOne();
+			})).fail(crl::guard(targetSession, [=] {
+				flushOne();
+			})).send();
+		} else {
+			InjectAggregatedReply(
+				targetHistory,
+				altSession,
+				targetSavedPeer,
+				savedMsgId,
+				date,
+				fromPeerId,
+				senderName,
+				text.text,
+				mtpEntities,
+				!mtpEntities.v.isEmpty(),
+				replyHeader);
+		}
 	}
 }
 

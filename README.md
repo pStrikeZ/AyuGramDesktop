@@ -20,7 +20,7 @@ A personal fork of [AyuGram Desktop](https://github.com/AyuGram/AyuGramDesktop) 
   - Opens X / Twitter and Bluesky links via FxEmbed Instant View with customizable `i.` instance domains (defaults: `i.fixupx.com` / `i.fxbsky.app`), optional 2-letter translation target language suffix, automatic `t.co` short-link resolution, and an explicit Instant View button on link previews.
   - On Instant View or `t.co` resolution failure, prompts with `Retry` / `Open Source` instead of auto-opening the browser, avoiding timeline pollution.
 - **Compose Bar Layout** (`AyuGram Preferences -> pStrikeZ Mod -> Compose Bar Layout`)
-  - Drag-to-reorder compose bar buttons across Left, Right, and Hidden zones (Attach, Send As, Emoji/Stickers/GIF, Send, Voice/Round Video, Bot Commands, Scheduled, Silent, Auto-Delete, Send Gift), with an optional `Hide Send Button When Input Is Empty` toggle and one-click reset.
+  - Drag-to-reorder compose bar buttons across Left, Right, and Hidden zones (Attach, Send As, Emoji/Stickers/GIF, Send, Voice/Round Video, Bot Commands, Scheduled, Silent, Auto-Delete, Send Gift), with optional `Hide Send Button When Input Is Empty` and `Show Send As in Send Button When Empty` toggles (merging Send As into the Send slot when empty, plus a right-click `Send As` entry on the Send button) and one-click reset.
 - **Collapsed Chat Top Bar Menu** (`AyuGram Preferences -> pStrikeZ Mod`)
   - Optional toggle to collapse all chat top bar action buttons into the three-dot menu, organized into semantic submenus (Navigation & Info, Manage & Tools, Create & Posts, Cleanup & Actions).
 - **Custom Font Files with Ordered Fallback, Roles & VF Weight Control** (`AyuGram Preferences -> pStrikeZ Mod -> Custom Font Files`)
@@ -31,7 +31,7 @@ A personal fork of [AyuGram Desktop](https://github.com/AyuGram/AyuGramDesktop) 
   - Option in Filters (`Ignore Shared Filters (Can Delete)`) to skip shared regex rules in chats where you have delete-message permissions without affecting blocked-user hiding or per-dialog rules.
 - **GitHub Releases Auto-Updater & Windows In-Place Self-Update** (`Settings -> Advanced -> Version and updates`)
   - Replaces the native updater with a build-commit-timestamp check against `pStrikeZ/AyuGramDesktop` GitHub Releases (using Telegram's configured proxy and ETag caching).
-  - On Windows (writable install directory), downloads the platform `.zip`, verifies its GitHub SHA-256 digest, stages and swaps binaries in place with automatic rollback on failure, and relaunches seamlessly. On Linux Flatpak, prompts with `flatpak update`.
+  - On Windows (writable install directory), downloads the platform `.zip` in the background with live progress in the native chat-list update banner, verifies its GitHub SHA-256 digest, swaps binaries in place with automatic rollback on failure when clicked, and relaunches seamlessly. On Linux Flatpak, shows the native banner with a `flatpak update` prompt.
 - **Cleaner Main Drawer**
   - Moved `Money` and `News` into Settings (without `NEW` badges).
 

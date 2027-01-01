@@ -214,6 +214,7 @@ void AyuLanguage::applyBuiltinTranslations() {
 	apply("ayu_ModComposeBarItemSendAs", "发件身份（动态）", "發件身份（動態）");
 	apply("ayu_ModComposeBarItemEmoji", "表情 / 贴纸 / GIF", "表情 / 貼圖 / GIF");
 	apply("ayu_ModComposeBarItemSend", "发送", "傳送");
+	apply("ayu_ModComposeBarItemSendAndSendAs", "发送 / 发件身份（动态）", "傳送 / 發件身份（動態）");
 	apply("ayu_ModComposeBarItemVoice", "语音 / 圆形视频（动态）", "語音 / 圓形影片（動態）");
 	apply("ayu_ModComposeBarItemCommands", "Bot 命令（动态）", "Bot 指令（動態）");
 	apply("ayu_ModComposeBarItemScheduled", "定时消息（动态）", "定時訊息（動態）");

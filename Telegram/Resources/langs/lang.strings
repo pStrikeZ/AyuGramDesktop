@@ -10417,6 +10417,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_ModComposeBarItemSendAs" = "Send As (Dynamic)";
 "ayu_ModComposeBarItemEmoji" = "Emoji / Stickers / GIF";
 "ayu_ModComposeBarItemSend" = "Send";
+"ayu_ModComposeBarItemSendAndSendAs" = "Send / Send As (Dynamic)";
 "ayu_ModComposeBarItemVoice" = "Voice / Video Note (Dynamic)";
 "ayu_ModComposeBarItemCommands" = "Bot Commands (Dynamic)";
 "ayu_ModComposeBarItemScheduled" = "Scheduled Messages (Dynamic)";

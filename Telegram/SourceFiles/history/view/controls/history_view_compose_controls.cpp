@@ -3373,6 +3373,9 @@ void ComposeControls::orderControls() {
 bool ComposeControls::showRecordButton() const {
 	const auto &settings = AyuSettings::getInstance();
 	if (AyuModSettings::ComposeBarCustomLayout()) {
+		if (AyuModSettings::ComposeBarSendAsInSendSlot() && _sendAs) {
+			return false;
+		}
 		const auto order = AyuModSettings::ComposeBarOrder();
 		const auto hiddenIt = ranges::find(order, u"__hidden__"_q);
 		const auto voiceIt = ranges::find(order, u"voice"_q);
@@ -5676,10 +5679,17 @@ void ComposeControls::updateSendButtonType() {
 				&& it > hiddenIt);
 		};
 		const auto isVoiceState = (type == Type::Record || type == Type::Round);
+		const auto isEmptyCompose = !hasSendableContent()
+			&& !isEditingMessage()
+			&& !readyToForward()
+			&& !_recording.current()
+			&& !_voiceRecordBar->isListenState()
+			&& !showStopButton()
+			&& !_isInlineBot;
 		const auto sendAsInSendSlot =
 			AyuModSettings::ComposeBarSendAsInSendSlot()
 			&& (_sendAs != nullptr);
-		const auto showSendAsNow = sendAsInSendSlot && isVoiceState;
+		const auto showSendAsNow = sendAsInSendSlot && isEmptyCompose;
 		const auto shouldShowSend = showSendAsNow
 			? false
 			: isVoiceState
@@ -5751,10 +5761,17 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 		}
 		const auto isVoiceState = (_send->type() == Ui::SendButton::Type::Record
 			|| _send->type() == Ui::SendButton::Type::Round);
+		const auto isEmptyCompose = !hasSendableContent()
+			&& !isEditingMessage()
+			&& !readyToForward()
+			&& !_recording.current()
+			&& !_voiceRecordBar->isListenState()
+			&& !showStopButton()
+			&& !_isInlineBot;
 		const auto sendAsInSendSlot =
 			AyuModSettings::ComposeBarSendAsInSendSlot()
 			&& (_sendAs != nullptr);
-		const auto showSendAsNow = sendAsInSendSlot && isVoiceState;
+		const auto showSendAsNow = sendAsInSendSlot && isEmptyCompose;
 		const auto activeSendKey = showSendAsNow
 			? u"send"_q
 			: isVoiceState
@@ -6263,10 +6280,17 @@ void ComposeControls::updateControlsVisibility() {
 	}
 	const auto isVoiceState = (_send->type() == Ui::SendButton::Type::Record
 		|| _send->type() == Ui::SendButton::Type::Round);
+	const auto isEmptyCompose = !hasSendableContent()
+		&& !isEditingMessage()
+		&& !readyToForward()
+		&& !_recording.current()
+		&& !_voiceRecordBar->isListenState()
+		&& !showStopButton()
+		&& !_isInlineBot;
 	const auto sendAsInSendSlot = customLayout
 		&& AyuModSettings::ComposeBarSendAsInSendSlot()
 		&& (_sendAs != nullptr);
-	const auto showSendAsNow = sendAsInSendSlot && isVoiceState;
+	const auto showSendAsNow = sendAsInSendSlot && isEmptyCompose;
 	if (_sendAs) {
 		_sendAs->setVisible(sendAsInSendSlot
 			? showSendAsNow

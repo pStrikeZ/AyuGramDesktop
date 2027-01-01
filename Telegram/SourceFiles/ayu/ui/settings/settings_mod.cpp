@@ -638,7 +638,9 @@ void BuildFixEmbedPlusContent(SectionBuilder &builder) {
 	builder.addSkip();
 }
 
-[[nodiscard]] QString ComposeBarItemTitle(const QString &id) {
+[[nodiscard]] QString ComposeBarItemTitle(
+		const QString &id,
+		bool sendAsMerged) {
 	if (id == u"__field__"_q) {
 		return tr::ayu_ModComposeBarAnchorField(tr::now);
 	} else if (id == u"__hidden__"_q) {
@@ -650,7 +652,9 @@ void BuildFixEmbedPlusContent(SectionBuilder &builder) {
 	} else if (id == u"emoji"_q) {
 		return tr::ayu_ModComposeBarItemEmoji(tr::now);
 	} else if (id == u"send"_q) {
-		return tr::ayu_ModComposeBarItemSend(tr::now);
+		return sendAsMerged
+			? tr::ayu_ModComposeBarItemSendAndSendAs(tr::now)
+			: tr::ayu_ModComposeBarItemSend(tr::now);
 	} else if (id == u"voice"_q) {
 		return tr::ayu_ModComposeBarItemVoice(tr::now);
 	} else if (id == u"commands"_q) {
@@ -766,15 +770,25 @@ void BuildComposeBarContent(SectionBuilder &builder) {
 					delete footerWrap->widgetAt(0);
 				}
 
-				const auto order = AyuModSettings::ComposeBarOrder();
-				for (const auto &id : order) {
+				const auto sendAsMerged =
+					AyuModSettings::ComposeBarSendAsInSendSlot();
+				const auto fullOrder = AyuModSettings::ComposeBarOrder();
+				auto displayedOrder = std::vector<QString>();
+				displayedOrder.reserve(fullOrder.size());
+				for (const auto &id : fullOrder) {
+					if (sendAsMerged && id == u"send_as"_q) {
+						continue;
+					}
+					displayedOrder.push_back(id);
+				}
+				for (const auto &id : displayedOrder) {
 					const auto isAnchor = (id == u"__field__"_q
 						|| id == u"__hidden__"_q);
 					auto labelVar = std::make_shared<rpl::variable<QString>>();
 					(*zoneLabels)[id] = labelVar;
 					AddButtonWithLabel(
 						listWrap,
-						rpl::single(ComposeBarItemTitle(id)),
+						rpl::single(ComposeBarItemTitle(id, sendAsMerged)),
 						labelVar->value(),
 						isAnchor
 							? st::settingsButtonActive
@@ -783,26 +797,48 @@ void BuildComposeBarContent(SectionBuilder &builder) {
 							? IconDescriptor{}
 							: IconDescriptor{ &st::stickersReorderIcon });
 				}
-				refreshZoneLabels(order);
+				refreshZoneLabels(displayedOrder);
 
+				const auto liveOrder =
+					std::make_shared<std::vector<QString>>(displayedOrder);
 				*reorder = std::make_unique<Ui::VerticalLayoutReorder>(listWrap);
 				(*reorder)->start();
 				(*reorder)->updates(
 				) | rpl::on_next([=](Ui::VerticalLayoutReorder::Single data) {
 					if (data.state == Ui::VerticalLayoutReorder::State::Applied) {
-						auto updated = AyuModSettings::ComposeBarOrder();
 						if (data.oldPosition >= 0
 							&& data.newPosition >= 0
-							&& data.oldPosition < int(updated.size())
-							&& data.newPosition < int(updated.size())) {
+							&& data.oldPosition < int(liveOrder->size())
+							&& data.newPosition < int(liveOrder->size())) {
 							base::reorder(
-								updated,
+								*liveOrder,
 								data.oldPosition,
 								data.newPosition);
-							AyuModSettings::SetComposeBarOrder(updated);
+							auto toSave = *liveOrder;
+							if (sendAsMerged) {
+								const auto prev = AyuModSettings::ComposeBarOrder();
+								const auto oldIdx = int(ranges::find(
+									prev,
+									u"send_as"_q) - prev.begin());
+								const auto insertPos = std::clamp(
+									oldIdx,
+									0,
+									int(toSave.size()));
+								toSave.insert(
+									toSave.begin() + insertPos,
+									u"send_as"_q);
+							}
+							AyuModSettings::SetComposeBarOrder(toSave);
 							const auto saved = AyuModSettings::ComposeBarOrder();
-							if (saved == updated) {
-								refreshZoneLabels(saved);
+							auto savedDisplayed = std::vector<QString>();
+							for (const auto &id : saved) {
+								if (sendAsMerged && id == u"send_as"_q) {
+									continue;
+								}
+								savedDisplayed.push_back(id);
+							}
+							if (savedDisplayed == *liveOrder) {
+								refreshZoneLabels(savedDisplayed);
 							} else {
 								Ui::PostponeCall(container, [=] {
 									(*rebuild)();
@@ -838,6 +874,14 @@ void BuildComposeBarContent(SectionBuilder &builder) {
 				}
 			};
 
+			if (sendAsSlotBtn) {
+				sendAsSlotBtn->toggledValue(
+				) | rpl::skip(1) | rpl::on_next([=](bool) {
+					Ui::PostponeCall(container, [=] {
+						(*rebuild)();
+					});
+				}, container->lifetime());
+			}
 			(*rebuild)();
 		}, [&](const SearchContext &) {
 		});
