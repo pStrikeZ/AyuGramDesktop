@@ -3623,15 +3623,17 @@ set(AYU_BUILD_COMMIT_TIME "0")
 set(AYU_BUILD_COMMIT_SHA "")
 find_package(Git QUIET)
 if (GIT_FOUND)
-    execute_process(
-        COMMAND "${GIT_EXECUTABLE}" log -1 --format=%ct
-        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-        OUTPUT_VARIABLE _ayu_git_commit_time
-        OUTPUT_STRIP_TRAILING_WHITESPACE
-        ERROR_QUIET
-    )
-    if (_ayu_git_commit_time MATCHES "^[0-9]+$")
-        set(AYU_BUILD_COMMIT_TIME "${_ayu_git_commit_time}")
+    if (NOT "$ENV{CI}" STREQUAL "")
+        execute_process(
+            COMMAND "${GIT_EXECUTABLE}" log -1 --format=%ct
+            WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+            OUTPUT_VARIABLE _ayu_git_commit_time
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            ERROR_QUIET
+        )
+        if (_ayu_git_commit_time MATCHES "^[0-9]+$")
+            set(AYU_BUILD_COMMIT_TIME "${_ayu_git_commit_time}")
+        endif()
     endif()
     execute_process(
         COMMAND "${GIT_EXECUTABLE}" rev-parse --short=7 HEAD
