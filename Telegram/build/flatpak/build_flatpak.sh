@@ -90,6 +90,7 @@ if [ "$BUILD_BINARY" -eq 1 ]; then
 	DOCKER_ARGS=(
 		--rm
 		-u "$(id -u):$(id -g)"
+		-e "CI=${CI:-}"
 		-e "CMAKE_BUILD_PARALLEL_LEVEL=${FLATPAK_BUILD_JOBS:-6}"
 		-v "${REPO_ROOT}:/usr/src/tdesktop"
 	)

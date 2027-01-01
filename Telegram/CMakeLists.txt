@@ -3623,7 +3623,7 @@ set(AYU_BUILD_COMMIT_TIME "0")
 set(AYU_BUILD_COMMIT_SHA "")
 find_package(Git QUIET)
 if (GIT_FOUND)
-    if (NOT "$ENV{CI}" STREQUAL "")
+    if (DEFINED ENV{CI} AND NOT "$ENV{CI}" STREQUAL "")
         execute_process(
             COMMAND "${GIT_EXECUTABLE}" log -1 --format=%ct
             WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
