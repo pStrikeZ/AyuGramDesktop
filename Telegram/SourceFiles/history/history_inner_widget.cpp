@@ -1661,14 +1661,23 @@ void HistoryInner::paintEvent(QPaintEvent *e) {
 			if (markingAsViewed && item->hasViews()) {
 				session().api().views().scheduleIncrement(item);
 			}
+			const auto ownUnreadMention = item->isUnreadMention()
+				&& !item->isUnreadMedia();
 			if (withReaction) {
 				readContents.insert(item);
-			} else if (item->isUnreadMention()
-				&& !item->isUnreadMedia()) {
+			} else if (ownUnreadMention) {
 				readContents.insert(item);
 				if (markingAsViewed) {
 					_widget->enqueueMessageHighlight({ item });
 				}
+			}
+			if (markingAsViewed
+				&& !item->isUnreadMedia()
+				&& CommentRelay::IsAltUnreadMention(item)) {
+				if (!ownUnreadMention) {
+					_widget->enqueueMessageHighlight({ item });
+				}
+				CommentRelay::MarkAltMentionRead(item);
 			}
 			if (item->hasUnreadPollVote()) {
 				readContents.insert(item);

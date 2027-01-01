@@ -35,6 +35,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QPainter>
 #include <QtSvg/QSvgRenderer>
 
+// AyuGram includes
+#include "ayu/features/comment_relay/comment_relay.h"
+
+
 namespace Data {
 namespace {
 
@@ -921,6 +925,9 @@ Dialogs::BadgesState ForumTopic::chatListBadgesState() const {
 		result.unread = (bot() || (channel() && channel()->amIn()))
 			&& (_lastKnownServerMessageId > history()->inboxReadTillId());
 		result.unreadMuted = muted();
+	}
+	if (!result.mention && CommentRelay::HasAltUnreadMentions(this)) {
+		result.mention = true;
 	}
 	return result;
 }

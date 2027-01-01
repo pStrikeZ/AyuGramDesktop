@@ -27,6 +27,7 @@ namespace Data {
 struct MessageReaction;
 struct ReactionId;
 struct RecentReaction;
+class Thread;
 struct WebPageDraft;
 } // namespace Data
 
@@ -185,6 +186,20 @@ void OnRepliesMessageAdded(
 	not_null<History*> history,
 	not_null<HistoryItem*> item,
 	NewMessageType type);
+
+struct AltUnreadMentionsInfo {
+	int count = 0;
+	int loadedCount = 0;
+	MsgId minLoaded = 0;
+};
+
+[[nodiscard]] bool HasAltUnreadMentions(not_null<const Data::Thread*> thread);
+void PreloadAltUnreadMentions(not_null<Data::Thread*> thread);
+[[nodiscard]] AltUnreadMentionsInfo GetAltUnreadMentions(
+	not_null<const Data::Thread*> thread);
+[[nodiscard]] bool IsAltUnreadMention(not_null<const HistoryItem*> item);
+void MarkAltMentionRead(not_null<const HistoryItem*> item);
+void NotifyAltUnreadMentionsChanged(not_null<Data::Thread*> altThread);
 
 // Simplified log viewer (last `limit` lines, no message text or usernames).
 [[nodiscard]] QString ReadSimpleLogs(int limit = 30);

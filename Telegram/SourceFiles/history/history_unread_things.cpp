@@ -18,6 +18,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "main/main_session.h"
 
+// AyuGram includes
+#include "ayu/features/comment_relay/comment_relay.h"
+
+
 namespace HistoryUnreadThings {
 namespace {
 
@@ -62,6 +66,7 @@ void Proxy::setCount(int count) {
 		createData();
 	}
 	auto &list = resolveList();
+	const auto prevCount = list.count();
 	if (!count) {
 		list.clear();
 	}
@@ -102,6 +107,9 @@ void Proxy::setCount(int count) {
 		} else if (_type == Type::PollVotes) {
 			_thread->hasUnreadPollVoteChanged(has);
 		}
+	}
+	if (_type == Type::Mentions && count != prevCount) {
+		CommentRelay::NotifyAltUnreadMentionsChanged(_thread);
 	}
 }
 
@@ -279,6 +287,9 @@ void Proxy::notifyUpdated() {
 		sublist->session().changes().sublistUpdated(
 			sublist,
 			SublistUpdateFlag(_type));
+	}
+	if (_type == Type::Mentions) {
+		CommentRelay::NotifyAltUnreadMentionsChanged(_thread);
 	}
 }
 

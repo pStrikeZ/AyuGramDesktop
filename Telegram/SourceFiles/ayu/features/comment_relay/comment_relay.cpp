@@ -3,14 +3,19 @@
 #include "apiwrap.h"
 #include "api/api_sending.h"
 #include "api/api_text_entities.h"
+#include "api/api_unread_things.h"
+#include "api/api_updates.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "base/call_delayed.h"
 #include "core/application.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
+#include "data/data_chat.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_folder.h"
+#include "data/data_forum.h"
+#include "data/data_forum_topic.h"
 #include "data/data_histories.h"
 #include "data/data_message_reactions.h"
 #include "data/data_peer.h"
@@ -18,6 +23,7 @@
 #include "data/data_photo.h"
 #include "data/data_photo_media.h"
 #include "data/data_session.h"
+#include "data/data_thread.h"
 #include "data/data_user.h"
 #include "data/data_web_page.h"
 #include "data/stickers/data_stickers.h"
@@ -25,6 +31,7 @@
 #include "dialogs/dialogs_main_list.h"
 #include "history/history.h"
 #include "history/history_item_components.h"
+#include "history/history_unread_things.h"
 #include "history/view/history_view_element.h"
 #include "lang/lang_keys.h"
 #include "main/main_account.h"
@@ -3013,6 +3020,321 @@ void OnRepliesMessageAdded(
 				mtpEntities,
 				!mtpEntities.v.isEmpty(),
 				replyHeader);
+		}
+	}
+}
+
+namespace {
+
+[[nodiscard]] bool IsSupportedMentionGroup(
+		not_null<PeerData*> peer,
+		const Config &cfg) {
+	if (const auto channel = peer->asChannel()) {
+		return channel->isMegagroup()
+			&& channel->amIn()
+			&& IsSupportedChannel(channel, cfg);
+	}
+	if (const auto chat = peer->asChat()) {
+		return chat->amIn();
+	}
+	return false;
+}
+
+[[nodiscard]] bool IsAltSessionInGroup(
+		not_null<Main::Session*> session,
+		PeerId peerId) {
+	if (peerIsChannel(peerId)) {
+		const auto altChannel = session->data().channelLoaded(
+			peerToChannel(peerId));
+		return altChannel && altChannel->amIn();
+	}
+	if (peerIsChat(peerId)) {
+		const auto altChat = session->data().chatLoaded(peerToChat(peerId));
+		return altChat && altChat->amIn();
+	}
+	return false;
+}
+
+[[nodiscard]] Data::ForumTopic *ResolveAltTopic(
+		not_null<Main::Session*> session,
+		PeerId peerId,
+		MsgId topicRootId) {
+	if (!topicRootId || !peerIsChannel(peerId)) {
+		return nullptr;
+	}
+	const auto altChannel = session->data().channelLoaded(
+		peerToChannel(peerId));
+	return (altChannel && altChannel->forum())
+		? altChannel->forum()->topicFor(topicRootId)
+		: nullptr;
+}
+
+} // namespace
+
+bool HasAltUnreadMentions(not_null<const Data::Thread*> thread) {
+	const auto cfg = GetConfig();
+	if (!cfg.enabled) {
+		return false;
+	}
+	const auto history = thread->owningHistory();
+	const auto peer = history->peer;
+	if (!IsSupportedMentionGroup(peer, cfg)) {
+		return false;
+	}
+	const auto topic = thread->asTopic();
+	const auto viewerUid = history->session().userId().bare;
+	const auto peerId = peer->id;
+	for (const auto session : ListEligibleSessions(cfg, viewerUid)) {
+		if (session->userId().bare == viewerUid
+			|| !IsAltSessionInGroup(session, peerId)) {
+			continue;
+		}
+		if (topic) {
+			const auto altTopic = ResolveAltTopic(
+				session,
+				peerId,
+				topic->rootId());
+			if (altTopic && altTopic->unreadMentions().has()) {
+				return true;
+			}
+			continue;
+		}
+		if (peerIsChannel(peerId)) {
+			if (const auto altChannel = session->data().channelLoaded(
+					peerToChannel(peerId))) {
+				if (const auto altForum = altChannel->forum()) {
+					if (altForum->topicsList()->visibleUnreadState().mentions > 0) {
+						return true;
+					}
+				}
+			}
+		}
+		if (const auto altHistory = session->data().historyLoaded(peerId)) {
+			if (altHistory->unreadMentions().has()) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+void PreloadAltUnreadMentions(not_null<Data::Thread*> thread) {
+	const auto cfg = GetConfig();
+	if (!cfg.enabled) {
+		return;
+	}
+	const auto history = thread->owningHistory();
+	const auto peer = history->peer;
+	if (!IsSupportedMentionGroup(peer, cfg)) {
+		return;
+	}
+	const auto topic = thread->asTopic();
+	const auto viewerUid = history->session().userId().bare;
+	const auto peerId = peer->id;
+	for (const auto session : ListEligibleSessions(cfg, viewerUid)) {
+		if (session->userId().bare == viewerUid
+			|| !IsAltSessionInGroup(session, peerId)) {
+			continue;
+		}
+		Data::Thread *altThread = topic
+			? static_cast<Data::Thread*>(
+				ResolveAltTopic(session, peerId, topic->rootId()))
+			: static_cast<Data::Thread*>(
+				session->data().historyLoaded(peerId));
+		if (altThread && altThread->unreadMentions().has()) {
+			session->api().unreadThings().preloadEnough(altThread);
+		}
+	}
+}
+
+AltUnreadMentionsInfo GetAltUnreadMentions(
+		not_null<const Data::Thread*> thread) {
+	AltUnreadMentionsInfo result;
+	const auto cfg = GetConfig();
+	if (!cfg.enabled) {
+		return result;
+	}
+	const auto history = thread->owningHistory();
+	const auto peer = history->peer;
+	if (!IsSupportedMentionGroup(peer, cfg)) {
+		return result;
+	}
+	const auto topic = thread->asTopic();
+	const auto viewerUid = history->session().userId().bare;
+	const auto peerId = peer->id;
+	const auto &ownIds = thread->unreadMentionsIds();
+	base::flat_set<MsgId> uniqueAltIds;
+	for (const auto session : ListEligibleSessions(cfg, viewerUid)) {
+		if (session->userId().bare == viewerUid
+			|| !IsAltSessionInGroup(session, peerId)) {
+			continue;
+		}
+		const Data::Thread *altThread = topic
+			? static_cast<const Data::Thread*>(
+				ResolveAltTopic(session, peerId, topic->rootId()))
+			: static_cast<const Data::Thread*>(
+				session->data().historyLoaded(peerId));
+		if (!altThread || !altThread->unreadMentions().has()) {
+			continue;
+		}
+		const auto altTotal = altThread->unreadMentions().count(0);
+		const auto &altIds = altThread->unreadMentionsIds();
+		auto overlap = 0;
+		for (const auto id : altIds) {
+			if (ownIds.contains(id) || !uniqueAltIds.emplace(id).second) {
+				++overlap;
+			}
+		}
+		result.count += std::max(0, altTotal - overlap);
+	}
+	result.loadedCount = static_cast<int>(uniqueAltIds.size());
+	result.count = std::max(result.count, result.loadedCount);
+	if (!uniqueAltIds.empty()) {
+		result.minLoaded = *uniqueAltIds.begin();
+	}
+	return result;
+}
+
+bool IsAltUnreadMention(not_null<const HistoryItem*> item) {
+	const auto cfg = GetConfig();
+	if (!cfg.enabled) {
+		return false;
+	}
+	const auto history = item->history();
+	const auto peer = history->peer;
+	if (!IsSupportedMentionGroup(peer, cfg)) {
+		return false;
+	}
+	const auto viewerUid = history->session().userId().bare;
+	const auto peerId = peer->id;
+	const auto msgId = item->id;
+	const auto topicRootId = item->topicRootId();
+	for (const auto session : ListEligibleSessions(cfg, viewerUid)) {
+		if (session->userId().bare == viewerUid
+			|| !IsAltSessionInGroup(session, peerId)) {
+			continue;
+		}
+		if (const auto altItem = session->data().message(peerId, msgId)) {
+			if (altItem->isUnreadMention()) {
+				return true;
+			}
+		}
+		if (const auto altHistory = session->data().historyLoaded(peerId)) {
+			if (altHistory->unreadMentionsIds().contains(msgId)) {
+				return true;
+			}
+		}
+		if (const auto altTopic = ResolveAltTopic(
+				session,
+				peerId,
+				topicRootId)) {
+			if (altTopic->unreadMentionsIds().contains(msgId)) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+void MarkAltMentionRead(not_null<const HistoryItem*> item) {
+	const auto cfg = GetConfig();
+	if (!cfg.enabled) {
+		return;
+	}
+	const auto history = item->history();
+	const auto peer = history->peer;
+	if (!IsSupportedMentionGroup(peer, cfg)) {
+		return;
+	}
+	const auto viewerUid = history->session().userId().bare;
+	const auto peerId = peer->id;
+	const auto msgId = item->id;
+	const auto topicRootId = item->topicRootId();
+	for (const auto session : ListEligibleSessions(cfg, viewerUid)) {
+		if (session->userId().bare == viewerUid
+			|| !IsAltSessionInGroup(session, peerId)) {
+			continue;
+		}
+		const auto altHistory = session->data().historyLoaded(peerId);
+		if (!altHistory) {
+			continue;
+		}
+		const auto altTopic = ResolveAltTopic(session, peerId, topicRootId);
+		const auto altItem = session->data().message(peerId, msgId);
+		const auto isMention = (altItem && altItem->isUnreadMention())
+			|| altHistory->unreadMentionsIds().contains(msgId)
+			|| (altTopic && altTopic->unreadMentionsIds().contains(msgId));
+		if (!isMention) {
+			continue;
+		}
+		if (altItem) {
+			altItem->markMediaAndMentionRead();
+		} else {
+			altHistory->unreadMentions().erase(msgId);
+			altHistory->updateChatListEntry();
+			if (altTopic) {
+				altTopic->unreadMentions().erase(msgId);
+				altTopic->updateChatListEntry();
+			}
+		}
+		const auto ids = MTP_vector<MTPint>(1, MTP_int(msgId));
+		if (peerIsChannel(peerId)) {
+			if (const auto altChannel = session->data().channelLoaded(
+					peerToChannel(peerId))) {
+				session->api().request(MTPchannels_ReadMessageContents(
+					altChannel->inputChannel(),
+					ids
+				)).send();
+			}
+		} else {
+			session->api().request(MTPmessages_ReadMessageContents(
+				ids
+			)).done([=](const MTPmessages_AffectedMessages &result) {
+				const auto &data = result.c_messages_affectedMessages();
+				session->updates().updateAndApply(
+					data.vpts().v,
+					data.vpts_count().v);
+			}).send();
+		}
+	}
+}
+
+void NotifyAltUnreadMentionsChanged(not_null<Data::Thread*> altThread) {
+	const auto cfg = GetConfig();
+	if (!cfg.enabled) {
+		return;
+	}
+	const auto altHistory = altThread->owningHistory();
+	const auto peer = altHistory->peer;
+	if (!IsSupportedMentionGroup(peer, cfg)) {
+		return;
+	}
+	const auto altUid = altHistory->session().userId().bare;
+	if (cfg.excludedUserIds.contains(altUid)) {
+		return;
+	}
+	const auto peerId = peer->id;
+	const auto altTopic = altThread->asTopic();
+	const auto topicRootId = altTopic ? altTopic->rootId() : MsgId(0);
+	for (const auto session : ListEligibleSessions(cfg)) {
+		if (session->userId().bare == altUid
+			|| !IsAltSessionInGroup(session, peerId)) {
+			continue;
+		}
+		if (const auto viewerHistory = session->data().historyLoaded(peerId)) {
+			viewerHistory->updateChatListEntry();
+			session->changes().historyUpdated(
+				viewerHistory,
+				Data::HistoryUpdate::Flag::UnreadMentions);
+		}
+		if (const auto viewerTopic = ResolveAltTopic(
+				session,
+				peerId,
+				topicRootId)) {
+			viewerTopic->updateChatListEntry();
+			session->changes().topicUpdated(
+				viewerTopic,
+				Data::TopicUpdate::Flag::UnreadMentions);
 		}
 	}
 }

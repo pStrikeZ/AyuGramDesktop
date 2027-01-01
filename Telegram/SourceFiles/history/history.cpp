@@ -2954,11 +2954,14 @@ Dialogs::BadgesState History::chatListBadgesState() const {
 		}
 		return computeBadgesState();
 	} else if (const auto forum = peer->forum()) {
-		return adjustBadgesStateByFolder(
-			Dialogs::BadgesForUnread(
-				forum->topicsList()->visibleUnreadState(),
-				Dialogs::CountInBadge::Chats,
-				Dialogs::IncludeInBadge::UnmutedOrAll));
+		auto state = Dialogs::BadgesForUnread(
+			forum->topicsList()->visibleUnreadState(),
+			Dialogs::CountInBadge::Chats,
+			Dialogs::IncludeInBadge::UnmutedOrAll);
+		if (!state.mention && CommentRelay::HasAltUnreadMentions(this)) {
+			state.mention = true;
+		}
+		return adjustBadgesStateByFolder(state);
 	} else if (const auto monoforum = peer->monoforum()) {
 		return adjustBadgesStateByFolder(
 			Dialogs::BadgesForUnread(
@@ -2970,11 +2973,14 @@ Dialogs::BadgesState History::chatListBadgesState() const {
 }
 
 Dialogs::BadgesState History::computeBadgesState() const {
-	return adjustBadgesStateByFolder(
-		Dialogs::BadgesForUnread(
-			computeUnreadState(),
-			Dialogs::CountInBadge::Messages,
-			Dialogs::IncludeInBadge::All));
+	auto state = Dialogs::BadgesForUnread(
+		computeUnreadState(),
+		Dialogs::CountInBadge::Messages,
+		Dialogs::IncludeInBadge::All);
+	if (!state.mention && CommentRelay::HasAltUnreadMentions(this)) {
+		state.mention = true;
+	}
+	return adjustBadgesStateByFolder(state);
 }
 
 Dialogs::BadgesState History::adjustBadgesStateByFolder(

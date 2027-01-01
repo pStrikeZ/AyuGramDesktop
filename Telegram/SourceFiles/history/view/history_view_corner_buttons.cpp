@@ -34,6 +34,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtCore/QCoreApplication>
 
+// AyuGram includes
+#include "ayu/features/comment_relay/comment_relay.h"
+
+
 namespace HistoryView {
 namespace {
 
@@ -318,7 +322,11 @@ void CornerButtons::mentionsClick() {
 		return;
 	}
 	const auto thread = _delegate->cornerButtonsThread();
-	const auto msgId = thread->unreadMentions().minLoaded();
+	const auto ownMsgId = thread->unreadMentions().minLoaded();
+	const auto altMsgId = CommentRelay::GetAltUnreadMentions(thread).minLoaded;
+	const auto msgId = (ownMsgId && altMsgId)
+		? std::min(ownMsgId, altMsgId)
+		: (ownMsgId ? ownMsgId : altMsgId);
 	const auto already = (_delegate->cornerButtonsCurrentId().msg == msgId);
 
 	// Mark mention voice/video message as read.
@@ -484,13 +492,16 @@ void CornerButtons::updateUnreadThingsVisibility() {
 	};
 	if (_delegate->cornerButtonsHas(Type::Mentions)
 		&& unreadThings.trackMentions(thread)) {
-		if (const auto count = thread->unreadMentions().count(0)) {
-			_mentions.widget->setUnreadCount(count);
+		CommentRelay::PreloadAltUnreadMentions(thread);
+		const auto alt = CommentRelay::GetAltUnreadMentions(thread);
+		const auto totalCount = thread->unreadMentions().count(0) + alt.count;
+		const auto totalLoaded = thread->unreadMentions().loadedCount()
+			+ alt.loadedCount;
+		if (totalCount > 0) {
+			_mentions.widget->setUnreadCount(totalCount);
 			updateAccessibleDescription(_mentions);
 		}
-		updateWithCount(
-			Type::Mentions,
-			thread->unreadMentions().loadedCount());
+		updateWithCount(Type::Mentions, totalLoaded);
 	} else {
 		updateVisibility(Type::Mentions, false);
 	}

@@ -113,6 +113,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/features/comment_relay/comment_relay.h"
 #include "ayu/features/filters/filters_cache_controller.h"
 #include "ayu/utils/telegram_helpers.h"
 
@@ -3827,14 +3828,23 @@ void ListWidget::paintEvent(QPaintEvent *e) {
 			if (markingAsViewed && item->hasViews()) {
 				session->api().views().scheduleIncrement(item);
 			}
+			const auto ownUnreadMention = item->isUnreadMention()
+				&& !item->isUnreadMedia();
 			if (withReaction) {
 				readContents.insert(item);
-			} else if (item->isUnreadMention()
-				&& !item->isUnreadMedia()) {
+			} else if (ownUnreadMention) {
 				readContents.insert(item);
 				if (markingContentRead) {
 					_highlighter.enqueue({ item });
 				}
+			}
+			if (markingContentRead
+				&& !item->isUnreadMedia()
+				&& CommentRelay::IsAltUnreadMention(item)) {
+				if (!ownUnreadMention) {
+					_highlighter.enqueue({ item });
+				}
+				CommentRelay::MarkAltMentionRead(item);
 			}
 			if (item->hasUnreadPollVote()) {
 				readContents.insert(item);
