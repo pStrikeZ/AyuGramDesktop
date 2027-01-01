@@ -622,13 +622,6 @@ Api::SendAction MakeAltAction(
 		: nullptr;
 	altAction.clearDraft = false;
 	altAction.replyTo = origReplyTo;
-	altAction.replyTo.quote = TextWithEntities();
-	altAction.replyTo.quoteOffset = 0;
-	if (altAction.replyTo.messageId) {
-		altAction.replyTo.messageId = FullMsgId(
-			altChannel->id,
-			altAction.replyTo.messageId.msg);
-	}
 	return altAction;
 }
 
