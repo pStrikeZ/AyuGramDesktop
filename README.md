@@ -59,7 +59,7 @@ A lightweight Flatpak `extra-data` OSTree repository is published via GitHub Pag
 
 ```bash
 # User installation (recommended; use `sudo flatpak ... --system` for system-wide install)
-flatpak remote-add --user --if-not-exists --no-gpg-verify ayugram-mod https://pstrikez.github.io/AyuGramDesktop/flatpak/ayugram.flatpakrepo
+flatpak remote-add --user --if-not-exists ayugram-mod https://pstrikez.github.io/AyuGramDesktop/flatpak/ayugram.flatpakrepo
 flatpak install --user ayugram-mod com.ayugram.desktop
 
 # Update to the latest release
